@@ -82,15 +82,19 @@ export async function updateProduct(req: Request, res: Response) {
 export async function deleteProduct(req: Request, res: Response) {
   try {
     const { id } = req.params
+    console.log('Attempting to delete product with ID:', id)
+    
     const product = await Product.findByIdAndDelete(id)
 
     if (!product) {
+      console.log('Product not found:', id)
       return res.status(404).json({ message: 'Product not found' })
     }
 
-    return res.json({ message: 'Product deleted successfully' })
+    console.log('Product deleted successfully:', product.name)
+    return res.json({ message: 'Product deleted successfully', product })
   } catch (err) {
-    console.error(err)
-    return res.status(500).json({ message: 'Server error' })
+    console.error('Delete error:', err)
+    return res.status(500).json({ message: 'Server error', error: String(err) })
   }
 }

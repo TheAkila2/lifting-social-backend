@@ -1,6 +1,6 @@
 // Verify database users
-import { connectDB } from './src/utils/db.js'
-import { User } from './src/models/user.js'
+import { connectDB } from './dist/utils/db.js'
+import { User } from './dist/models/user.js'
 
 async function checkUsers() {
   try {
