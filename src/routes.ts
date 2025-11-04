@@ -8,6 +8,9 @@ import * as athletesCtrl from './controllers/athletes'
 import * as eventsCtrl from './controllers/events'
 import * as coachesCtrl from './controllers/coaches'
 import * as statsCtrl from './controllers/stats'
+import * as profileCtrl from './controllers/profile'
+import * as ordersCtrl from './controllers/orders'
+import * as programsCtrl from './controllers/programs'
 import { requireAuth, requireAdmin } from './middleware/auth'
 
 const router = Router()
@@ -64,5 +67,34 @@ router.post('/api/uploads', requireAdmin, uploadsCtrl.uploadHandler)
 // Payments (authenticated users can create, webhook is public)
 router.post('/api/payments/create', requireAuth, paymentsCtrl.createPayment)
 router.post('/api/payments/webhook', paymentsCtrl.paymentWebhook)
+
+// Profile (authenticated users only)
+router.get('/api/profile', requireAuth, profileCtrl.getProfile)
+router.put('/api/profile', requireAuth, profileCtrl.updateProfile)
+router.put('/api/profile/shipping', requireAuth, profileCtrl.updateShippingAddress)
+router.put('/api/profile/billing', requireAuth, profileCtrl.updateBillingAddress)
+router.put('/api/profile/notifications', requireAuth, profileCtrl.updateNotifications)
+router.post('/api/profile/password', requireAuth, profileCtrl.changePassword)
+router.post('/api/profile/wishlist', requireAuth, profileCtrl.toggleWishlist)
+router.get('/api/profile/wishlist', requireAuth, profileCtrl.getWishlist)
+
+// Orders (authenticated users)
+router.post('/api/orders', requireAuth, ordersCtrl.createOrder)
+router.get('/api/orders', requireAuth, ordersCtrl.getUserOrders)
+router.get('/api/orders/:id', requireAuth, ordersCtrl.getOrder)
+router.post('/api/orders/:id/reorder', requireAuth, ordersCtrl.reorder)
+router.post('/api/orders/:id/cancel', requireAuth, ordersCtrl.cancelOrder)
+
+// Orders (admin)
+router.get('/api/admin/orders', requireAdmin, ordersCtrl.getAllOrders)
+router.put('/api/admin/orders/:id/status', requireAdmin, ordersCtrl.updateOrderStatus)
+
+// Programs (public reads, authenticated users can enroll)
+router.get('/api/programs', programsCtrl.getPrograms)
+router.get('/api/programs/:id', programsCtrl.getProgram)
+router.post('/api/programs/enroll', requireAuth, programsCtrl.enrollProgram)
+router.get('/api/programs/enrolled', requireAuth, programsCtrl.getEnrolledPrograms)
+router.put('/api/programs/progress', requireAuth, programsCtrl.updateProgress)
+router.post('/api/programs/cancel', requireAuth, programsCtrl.cancelEnrollment)
 
 export default router
