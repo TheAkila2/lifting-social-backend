@@ -85,7 +85,20 @@ async function seed() {
   // Users
   await User.deleteMany({})
   const hashed = await bcrypt.hash('password123', 10)
-  await User.create({ name: 'Demo User', email: 'demo@lift.social', password: hashed })
+  // Create admin user
+  await User.create({ 
+    name: 'Admin User', 
+    email: 'admin@lift.social', 
+    password: hashed,
+    role: 'admin'
+  })
+  // Create regular user
+  await User.create({ 
+    name: 'Demo User', 
+    email: 'demo@lift.social', 
+    password: hashed,
+    role: 'user'
+  })
 
   // Stories
   const { Story } = await import('./models/story')
