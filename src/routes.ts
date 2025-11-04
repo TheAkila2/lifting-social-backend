@@ -5,6 +5,9 @@ import * as uploadsCtrl from './controllers/uploads'
 import * as paymentsCtrl from './controllers/payments'
 import * as storiesCtrl from './controllers/stories'
 import * as athletesCtrl from './controllers/athletes'
+import * as eventsCtrl from './controllers/events'
+import * as coachesCtrl from './controllers/coaches'
+import * as statsCtrl from './controllers/stats'
 import { requireAuth, requireAdmin } from './middleware/auth'
 
 const router = Router()
@@ -34,8 +37,26 @@ router.post('/api/athletes', requireAdmin, athletesCtrl.createAthlete)
 router.put('/api/athletes/:id', requireAdmin, athletesCtrl.updateAthlete)
 router.delete('/api/athletes/:id', requireAdmin, athletesCtrl.deleteAthlete)
 
+// Events (public reads, admin writes, authenticated users can register)
+router.get('/api/events', eventsCtrl.listEvents)
+router.get('/api/events/:slug', eventsCtrl.getEvent)
+router.post('/api/events', requireAdmin, eventsCtrl.createEvent)
+router.put('/api/events/:id', requireAdmin, eventsCtrl.updateEvent)
+router.delete('/api/events/:id', requireAdmin, eventsCtrl.deleteEvent)
+router.post('/api/events/:id/register', requireAuth, eventsCtrl.registerForEvent)
+
+// Coaches (public reads, admin-only writes)
+router.get('/api/coaches', coachesCtrl.listCoaches)
+router.get('/api/coaches/:id', coachesCtrl.getCoach)
+router.post('/api/coaches', requireAdmin, coachesCtrl.createCoach)
+router.put('/api/coaches/:id', requireAdmin, coachesCtrl.updateCoach)
+router.delete('/api/coaches/:id', requireAdmin, coachesCtrl.deleteCoach)
+
 // Health
 router.get('/api/health', (_req, res) => res.json({ ok: true, now: Date.now() }))
+
+// Stats (public endpoint)
+router.get('/api/stats', statsCtrl.getStats)
 
 // Uploads (admin-only)
 router.post('/api/uploads', requireAdmin, uploadsCtrl.uploadHandler)
