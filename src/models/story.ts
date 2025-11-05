@@ -7,6 +7,13 @@ export interface IStory extends Document {
   content?: string
   author?: string
   coverImage?: string
+  image?: string
+  category?: string
+  categoryColor?: string
+  tags?: string[]
+  readTime?: string
+  views?: number
+  videoId?: string
   featured?: boolean
   publishedAt?: Date
 }
@@ -19,6 +26,13 @@ const StorySchema: Schema = new Schema(
     content: { type: String },
     author: { type: String },
     coverImage: { type: String },
+    image: { type: String },
+    category: { type: String },
+    categoryColor: { type: String },
+    tags: [{ type: String }],
+    readTime: { type: String },
+    views: { type: Number, default: 0 },
+    videoId: { type: String },
     featured: { type: Boolean, default: false },
     publishedAt: { type: Date, default: Date.now },
   },

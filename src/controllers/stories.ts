@@ -25,7 +25,10 @@ export async function getStory(req: Request, res: Response) {
 
 export async function createStory(req: Request, res: Response) {
   try {
-    const { title, slug, excerpt, content, author, coverImage, category, readTime, featured, videoId } = req.body
+    const { 
+      title, slug, excerpt, content, author, coverImage, image, 
+      category, categoryColor, tags, readTime, videoId, featured 
+    } = req.body
 
     if (!title || !slug || !excerpt) {
       return res.status(400).json({ message: 'Title, slug, and excerpt are required' })
@@ -44,10 +47,13 @@ export async function createStory(req: Request, res: Response) {
       content,
       author,
       coverImage,
+      image,
       category,
+      categoryColor,
+      tags,
       readTime,
-      featured: featured || false,
       videoId,
+      featured: featured || false,
       views: 0,
     })
 
