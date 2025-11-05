@@ -11,6 +11,7 @@ import * as statsCtrl from './controllers/stats'
 import * as profileCtrl from './controllers/profile'
 import * as ordersCtrl from './controllers/orders'
 import * as programsCtrl from './controllers/programs'
+import * as chatCtrl from './controllers/chat'
 import { requireAuth, requireAdmin } from './middleware/auth'
 
 const router = Router()
@@ -96,5 +97,8 @@ router.post('/api/programs/enroll', requireAuth, programsCtrl.enrollProgram)
 router.get('/api/programs/enrolled', requireAuth, programsCtrl.getEnrolledPrograms)
 router.put('/api/programs/progress', requireAuth, programsCtrl.updateProgress)
 router.post('/api/programs/cancel', requireAuth, programsCtrl.cancelEnrollment)
+
+// Chat (proxies to Python AI service)
+router.post('/api/chat', chatCtrl.handleChat)
 
 export default router
