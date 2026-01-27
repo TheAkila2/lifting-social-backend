@@ -4,11 +4,9 @@ import { getSupabaseClient } from '../utils/db'
 export async function listStories(req: Request, res: Response) {
   try {
     const supabase = getSupabaseClient()
-    // Only return external RSS posts
     const { data: stories, error } = await supabase
       .from('stories')
       .select('*')
-      .eq('is_external', true)
       .order('published_at', { ascending: false })
       .limit(100)
     
