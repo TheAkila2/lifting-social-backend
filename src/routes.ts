@@ -13,6 +13,7 @@ import * as ordersCtrl from './controllers/orders'
 import * as programsCtrl from './controllers/programs'
 import * as chatCtrl from './controllers/chat'
 import * as rssCtrl from './controllers/rss'
+import * as eventRegCtrl from './controllers/eventRegistrations'
 import { requireAuth, requireAdmin } from './middleware/auth'
 
 const router = Router()
@@ -48,7 +49,24 @@ router.get('/api/events/:slug', eventsCtrl.getEvent)
 router.post('/api/events', requireAdmin, eventsCtrl.createEvent)
 router.put('/api/events/:id', requireAdmin, eventsCtrl.updateEvent)
 router.delete('/api/events/:id', requireAdmin, eventsCtrl.deleteEvent)
-router.post('/api/events/:id/register', requireAuth, eventsCtrl.registerForEvent)
+
+// Event Registrations (authenticated users)
+router.get('/api/registrations', requireAuth, eventRegCtrl.getMyRegistrations)
+router.get('/api/registrations/:id', requireAuth, eventRegCtrl.getRegistration)
+router.post('/api/registrations', requireAuth, eventRegCtrl.registerForEvent)
+router.get('/api/registrations/check/:eventId', requireAuth, eventRegCtrl.checkEventRegistration)
+router.post('/api/registrations/:id/preliminary', requireAuth, eventRegCtrl.submitPreliminaryEntry)
+router.post('/api/registrations/:id/final', requireAuth, eventRegCtrl.submitFinalEntry)
+router.post('/api/registrations/:id/pay', requireAuth, eventRegCtrl.payEntryFee)
+router.post('/api/registrations/:id/withdraw', requireAuth, eventRegCtrl.withdrawFromEvent)
+
+// Event Registrations (admin)
+router.get('/api/admin/events/:eventId/registrations', requireAdmin, eventRegCtrl.getEventRegistrations)
+router.get('/api/admin/events/:eventId/registrations/stats', requireAdmin, eventRegCtrl.getEventRegistrationStats)
+router.put('/api/admin/registrations/:id/status', requireAdmin, eventRegCtrl.updateRegistrationStatus)
+router.post('/api/admin/registrations/approve-preliminary', requireAdmin, eventRegCtrl.bulkApprovePreliminary)
+router.post('/api/admin/registrations/approve-final', requireAdmin, eventRegCtrl.bulkApproveFinal)
+router.post('/api/admin/events/:eventId/assign-lots', requireAdmin, eventRegCtrl.assignLotNumbers)
 
 // Coaches (public reads, admin-only writes)
 router.get('/api/coaches', coachesCtrl.listCoaches)
