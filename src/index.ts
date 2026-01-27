@@ -3,6 +3,7 @@ import cors from 'cors'
 import routes from './routes'
 import { PORT } from './config'
 import { testConnection } from './utils/db'
+import { startRSSCronJob } from './services/cron'
 
 async function main() {
   try {
@@ -22,7 +23,12 @@ async function main() {
 
   app.use(routes)
 
-  app.listen(PORT, () => console.log(`API listening on http://localhost:${PORT}`))
+  app.listen(PORT, () => {
+    console.log(`API listening on http://localhost:${PORT}`)
+    
+    // Start RSS feed cron job (every 30 minutes)
+    startRSSCronJob('*/30 * * * *')
+  })
 }
 
 main().catch((err) => {

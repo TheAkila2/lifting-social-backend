@@ -12,6 +12,7 @@ import * as profileCtrl from './controllers/profile'
 import * as ordersCtrl from './controllers/orders'
 import * as programsCtrl from './controllers/programs'
 import * as chatCtrl from './controllers/chat'
+import * as rssCtrl from './controllers/rss'
 import { requireAuth, requireAdmin } from './middleware/auth'
 
 const router = Router()
@@ -62,8 +63,8 @@ router.get('/api/health', (_req, res) => res.json({ ok: true, now: Date.now() })
 // Stats (public endpoint)
 router.get('/api/stats', statsCtrl.getStats)
 
-// Uploads (admin-only)
-router.post('/api/uploads', requireAdmin, uploadsCtrl.uploadHandler)
+// Uploads (authenticated users can upload images)
+router.post('/api/uploads', requireAuth, uploadsCtrl.uploadMiddleware, uploadsCtrl.uploadHandler)
 
 // Payments (authenticated users can create, webhook is public)
 router.post('/api/payments/create', requireAuth, paymentsCtrl.createPayment)
@@ -100,5 +101,15 @@ router.post('/api/programs/cancel', requireAuth, programsCtrl.cancelEnrollment)
 
 // Chat (proxies to Python AI service)
 router.post('/api/chat', chatCtrl.handleChat)
+
+// RSS Feeds (admin manages feeds, public can see them)
+router.get('/api/rss-feeds', rssCtrl.listRSSFeeds)
+router.get('/api/rss-feeds/:id', rssCtrl.getRSSFeed)
+router.post('/api/rss-feeds', requireAdmin, rssCtrl.createRSSFeed)
+router.put('/api/rss-feeds/:id', requireAdmin, rssCtrl.updateRSSFeed)
+router.delete('/api/rss-feeds/:id', requireAdmin, rssCtrl.deleteRSSFeed)
+router.post('/api/rss-feeds/refresh', requireAdmin, rssCtrl.refreshAllFeeds)
+router.post('/api/rss-feeds/:id/refresh', requireAdmin, rssCtrl.refreshSingleFeed)
+router.get('/api/rss-feeds/cron/status', requireAdmin, rssCtrl.getCronStatus)
 
 export default router
