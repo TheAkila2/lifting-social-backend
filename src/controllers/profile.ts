@@ -1,20 +1,37 @@
 import { Response } from 'express'
 import { AuthRequest } from '../middleware/auth'
-import { User } from '../models/user'
+import { getSupabaseClient } from '../utils/db'
 import bcrypt from 'bcryptjs'
 
 // Get current user profile
 export async function getProfile(req: AuthRequest, res: Response) {
   try {
-    const user = await User.findById(req.user.id)
-      .select('-password')
-      .populate('wishlist')
+    const supabase = getSupabaseClient()
     
-    if (!user) {
+    const { data: user, error } = await supabase
+      .from('users')
+      .select('*, wishlist')
+      .eq('id', req.user.id)
+      .single()
+    
+    if (error || !user) {
       return res.status(404).json({ message: 'User not found' })
     }
     
-    res.json(user)
+    // Remove password from response
+    const { password, ...userWithoutPassword } = user
+    
+    // If wishlist has product IDs, fetch the products
+    if (user.wishlist && user.wishlist.length > 0) {
+      const { data: products } = await supabase
+        .from('products')
+        .select('*')
+        .in('id', user.wishlist)
+      
+      userWithoutPassword.wishlist = products || []
+    }
+    
+    res.json(userWithoutPassword)
   } catch (err) {
     console.error('Error fetching profile:', err)
     res.status(500).json({ message: 'Failed to fetch profile' })
@@ -26,17 +43,27 @@ export async function updateProfile(req: AuthRequest, res: Response) {
   try {
     const { name, phone, bio, dateOfBirth, gender, avatar } = req.body
     
-    const user = await User.findByIdAndUpdate(
-      req.user.id,
-      { name, phone, bio, dateOfBirth, gender, avatar },
-      { new: true }
-    ).select('-password')
+    const supabase = getSupabaseClient()
+    const { data: user, error } = await supabase
+      .from('users')
+      .update({ 
+        name, 
+        phone, 
+        bio, 
+        date_of_birth: dateOfBirth, 
+        gender, 
+        avatar 
+      })
+      .eq('id', req.user.id)
+      .select('*')
+      .single()
     
-    if (!user) {
+    if (error || !user) {
       return res.status(404).json({ message: 'User not found' })
     }
     
-    res.json({ message: 'Profile updated successfully', user })
+    const { password, ...userWithoutPassword } = user
+    res.json({ message: 'Profile updated successfully', user: userWithoutPassword })
   } catch (err) {
     console.error('Error updating profile:', err)
     res.status(500).json({ message: 'Failed to update profile' })
@@ -48,19 +75,22 @@ export async function updateShippingAddress(req: AuthRequest, res: Response) {
   try {
     const { street, city, state, zipCode, country } = req.body
     
-    const user = await User.findByIdAndUpdate(
-      req.user.id,
-      { 
-        shippingAddress: { street, city, state, zipCode, country } 
-      },
-      { new: true }
-    ).select('-password')
+    const supabase = getSupabaseClient()
+    const { data: user, error } = await supabase
+      .from('users')
+      .update({ 
+        shipping_address: { street, city, state, zipCode, country } 
+      })
+      .eq('id', req.user.id)
+      .select('*')
+      .single()
     
-    if (!user) {
+    if (error || !user) {
       return res.status(404).json({ message: 'User not found' })
     }
     
-    res.json({ message: 'Shipping address updated successfully', user })
+    const { password, ...userWithoutPassword } = user
+    res.json({ message: 'Shipping address updated successfully', user: userWithoutPassword })
   } catch (err) {
     console.error('Error updating shipping address:', err)
     res.status(500).json({ message: 'Failed to update shipping address' })
@@ -72,19 +102,22 @@ export async function updateBillingAddress(req: AuthRequest, res: Response) {
   try {
     const { street, city, state, zipCode, country } = req.body
     
-    const user = await User.findByIdAndUpdate(
-      req.user.id,
-      { 
-        billingAddress: { street, city, state, zipCode, country } 
-      },
-      { new: true }
-    ).select('-password')
+    const supabase = getSupabaseClient()
+    const { data: user, error } = await supabase
+      .from('users')
+      .update({ 
+        billing_address: { street, city, state, zipCode, country } 
+      })
+      .eq('id', req.user.id)
+      .select('*')
+      .single()
     
-    if (!user) {
+    if (error || !user) {
       return res.status(404).json({ message: 'User not found' })
     }
     
-    res.json({ message: 'Billing address updated successfully', user })
+    const { password, ...userWithoutPassword } = user
+    res.json({ message: 'Billing address updated successfully', user: userWithoutPassword })
   } catch (err) {
     console.error('Error updating billing address:', err)
     res.status(500).json({ message: 'Failed to update billing address' })
@@ -96,19 +129,22 @@ export async function updateNotifications(req: AuthRequest, res: Response) {
   try {
     const { email, orderUpdates, programAlerts, announcements } = req.body
     
-    const user = await User.findByIdAndUpdate(
-      req.user.id,
-      { 
+    const supabase = getSupabaseClient()
+    const { data: user, error } = await supabase
+      .from('users')
+      .update({ 
         notifications: { email, orderUpdates, programAlerts, announcements } 
-      },
-      { new: true }
-    ).select('-password')
+      })
+      .eq('id', req.user.id)
+      .select('*')
+      .single()
     
-    if (!user) {
+    if (error || !user) {
       return res.status(404).json({ message: 'User not found' })
     }
     
-    res.json({ message: 'Notification preferences updated successfully', user })
+    const { password, ...userWithoutPassword } = user
+    res.json({ message: 'Notification preferences updated successfully', user: userWithoutPassword })
   } catch (err) {
     console.error('Error updating notifications:', err)
     res.status(500).json({ message: 'Failed to update notifications' })
@@ -124,8 +160,14 @@ export async function changePassword(req: AuthRequest, res: Response) {
       return res.status(400).json({ message: 'Current and new password are required' })
     }
     
-    const user = await User.findById(req.user.id)
-    if (!user) {
+    const supabase = getSupabaseClient()
+    const { data: user, error } = await supabase
+      .from('users')
+      .select('*')
+      .eq('id', req.user.id)
+      .single()
+      
+    if (error || !user) {
       return res.status(404).json({ message: 'User not found' })
     }
     
@@ -137,8 +179,10 @@ export async function changePassword(req: AuthRequest, res: Response) {
     
     // Hash new password
     const hashedPassword = await bcrypt.hash(newPassword, 10)
-    user.password = hashedPassword
-    await user.save()
+    await supabase
+      .from('users')
+      .update({ password: hashedPassword })
+      .eq('id', req.user.id)
     
     res.json({ message: 'Password changed successfully' })
   } catch (err) {
@@ -152,26 +196,42 @@ export async function toggleWishlist(req: AuthRequest, res: Response) {
   try {
     const { productId } = req.body
     
-    const user = await User.findById(req.user.id)
-    if (!user) {
+    const supabase = getSupabaseClient()
+    const { data: user, error } = await supabase
+      .from('users')
+      .select('wishlist')
+      .eq('id', req.user.id)
+      .single()
+      
+    if (error || !user) {
       return res.status(404).json({ message: 'User not found' })
     }
     
-    const index = user.wishlist.indexOf(productId)
+    let wishlist = user.wishlist || []
+    const index = wishlist.indexOf(productId)
+    
     if (index > -1) {
       // Remove from wishlist
-      user.wishlist.splice(index, 1)
+      wishlist.splice(index, 1)
     } else {
       // Add to wishlist
-      user.wishlist.push(productId)
+      wishlist.push(productId)
     }
     
-    await user.save()
-    await user.populate('wishlist')
+    await supabase
+      .from('users')
+      .update({ wishlist })
+      .eq('id', req.user.id)
+    
+    // Fetch populated wishlist
+    const { data: products } = await supabase
+      .from('products')
+      .select('*')
+      .in('id', wishlist)
     
     res.json({ 
       message: index > -1 ? 'Removed from wishlist' : 'Added to wishlist',
-      wishlist: user.wishlist 
+      wishlist: products || []
     })
   } catch (err) {
     console.error('Error toggling wishlist:', err)
@@ -182,12 +242,27 @@ export async function toggleWishlist(req: AuthRequest, res: Response) {
 // Get wishlist
 export async function getWishlist(req: AuthRequest, res: Response) {
   try {
-    const user = await User.findById(req.user.id).populate('wishlist')
-    if (!user) {
+    const supabase = getSupabaseClient()
+    const { data: user, error } = await supabase
+      .from('users')
+      .select('wishlist')
+      .eq('id', req.user.id)
+      .single()
+      
+    if (error || !user) {
       return res.status(404).json({ message: 'User not found' })
     }
     
-    res.json(user.wishlist)
+    if (!user.wishlist || user.wishlist.length === 0) {
+      return res.json([])
+    }
+    
+    const { data: products } = await supabase
+      .from('products')
+      .select('*')
+      .in('id', user.wishlist)
+    
+    res.json(products || [])
   } catch (err) {
     console.error('Error fetching wishlist:', err)
     res.status(500).json({ message: 'Failed to fetch wishlist' })

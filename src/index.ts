@@ -2,14 +2,18 @@ import express from 'express'
 import cors from 'cors'
 import routes from './routes'
 import { PORT } from './config'
-import { connectDB } from './utils/db'
+import { testConnection } from './utils/db'
 
 async function main() {
   try {
-    await connectDB()
-    console.log('Connected to MongoDB')
+    const connected = await testConnection()
+    if (connected) {
+      console.log('Connected to Supabase')
+    } else {
+      console.warn('Supabase connection test failed')
+    }
   } catch (err) {
-    console.warn('MongoDB connection warning:', err)
+    console.warn('Supabase connection warning:', err)
   }
 
   const app = express()

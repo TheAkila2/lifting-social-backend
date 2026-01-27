@@ -1,13 +1,18 @@
 import { Request, Response } from 'express'
 import { AuthRequest } from '../middleware/auth'
-import CoachModel from '../models/coach'
-import { User } from '../models/user'
+import { getSupabaseClient } from '../utils/db'
 
-// Get all coaching programs
+// Get all coaching programs (using coaches table)
 export async function getPrograms(req: Request, res: Response) {
   try {
-    const programs = await CoachModel.find({ verified: true })
-    res.json(programs)
+    const supabase = getSupabaseClient()
+    const { data: programs, error } = await supabase
+      .from('coaches')
+      .select('*')
+      .eq('featured', true) // Only featured coaches as programs
+    
+    if (error) throw error
+    res.json(programs || [])
   } catch (err) {
     console.error('Error fetching programs:', err)
     res.status(500).json({ message: 'Failed to fetch programs' })
@@ -17,9 +22,14 @@ export async function getPrograms(req: Request, res: Response) {
 // Get single program
 export async function getProgram(req: Request, res: Response) {
   try {
-    const program = await CoachModel.findById(req.params.id)
+    const supabase = getSupabaseClient()
+    const { data: program, error } = await supabase
+      .from('coaches')
+      .select('*')
+      .eq('id', req.params.id)
+      .single()
     
-    if (!program) {
+    if (error || !program) {
       return res.status(404).json({ message: 'Program not found' })
     }
     
@@ -39,21 +49,34 @@ export async function enrollProgram(req: AuthRequest, res: Response) {
       return res.status(400).json({ message: 'Program ID is required' })
     }
     
+    const supabase = getSupabaseClient()
+    
     // Check if program exists
-    const program = await CoachModel.findById(programId)
-    if (!program) {
+    const { data: program, error: programError } = await supabase
+      .from('coaches')
+      .select('*')
+      .eq('id', programId)
+      .single()
+      
+    if (programError || !program) {
       return res.status(404).json({ message: 'Program not found' })
     }
     
     // Get user
-    const user = await User.findById(req.user.id)
-    if (!user) {
+    const { data: user, error: userError } = await supabase
+      .from('users')
+      .select('enrolled_programs')
+      .eq('id', req.user.id)
+      .single()
+      
+    if (userError || !user) {
       return res.status(404).json({ message: 'User not found' })
     }
     
     // Check if already enrolled
-    const alreadyEnrolled = user.enrolledPrograms?.some(
-      (p: any) => p.programId.toString() === programId && p.status === 'active'
+    const enrolledPrograms = user.enrolled_programs || []
+    const alreadyEnrolled = enrolledPrograms.some(
+      (p: any) => p.programId === programId && p.status === 'active'
     )
     
     if (alreadyEnrolled) {
@@ -61,18 +84,17 @@ export async function enrollProgram(req: AuthRequest, res: Response) {
     }
     
     // Add to enrolled programs
-    if (!user.enrolledPrograms) {
-      user.enrolledPrograms = []
-    }
-    
-    user.enrolledPrograms.push({
+    enrolledPrograms.push({
       programId,
-      enrolledAt: new Date(),
+      enrolledAt: new Date().toISOString(),
       status: 'active',
       progress: 0,
     })
     
-    await user.save()
+    await supabase
+      .from('users')
+      .update({ enrolled_programs: enrolledPrograms })
+      .eq('id', req.user.id)
     
     res.json({ 
       message: 'Successfully enrolled in program', 
@@ -92,13 +114,18 @@ export async function enrollProgram(req: AuthRequest, res: Response) {
 // Get user's enrolled programs
 export async function getEnrolledPrograms(req: AuthRequest, res: Response) {
   try {
-    const user = await User.findById(req.user.id).populate('enrolledPrograms.programId')
+    const supabase = getSupabaseClient()
+    const { data: user, error } = await supabase
+      .from('users')
+      .select('enrolled_programs')
+      .eq('id', req.user.id)
+      .single()
     
-    if (!user) {
+    if (error || !user) {
       return res.status(404).json({ message: 'User not found' })
     }
     
-    res.json(user.enrolledPrograms || [])
+    res.json(user.enrolled_programs || [])
   } catch (err) {
     console.error('Error fetching enrolled programs:', err)
     res.status(500).json({ message: 'Failed to fetch enrolled programs' })
@@ -118,31 +145,41 @@ export async function updateProgress(req: AuthRequest, res: Response) {
       return res.status(400).json({ message: 'Progress must be between 0 and 100' })
     }
     
-    const user = await User.findById(req.user.id)
-    if (!user) {
+    const supabase = getSupabaseClient()
+    const { data: user, error } = await supabase
+      .from('users')
+      .select('enrolled_programs')
+      .eq('id', req.user.id)
+      .single()
+      
+    if (error || !user) {
       return res.status(404).json({ message: 'User not found' })
     }
     
     // Find enrolled program
-    const enrolledProgram = user.enrolledPrograms?.find(
-      (p: any) => p.programId.toString() === programId
+    const enrolledPrograms = user.enrolled_programs || []
+    const programIndex = enrolledPrograms.findIndex(
+      (p: any) => p.programId === programId
     )
     
-    if (!enrolledProgram) {
+    if (programIndex === -1) {
       return res.status(404).json({ message: 'Program enrollment not found' })
     }
     
     // Update progress
-    enrolledProgram.progress = progress
+    enrolledPrograms[programIndex].progress = progress
     
     // If progress is 100, mark as completed
     if (progress >= 100) {
-      enrolledProgram.status = 'completed'
+      enrolledPrograms[programIndex].status = 'completed'
     }
     
-    await user.save()
+    await supabase
+      .from('users')
+      .update({ enrolled_programs: enrolledPrograms })
+      .eq('id', req.user.id)
     
-    res.json({ message: 'Progress updated successfully', enrolledProgram })
+    res.json({ message: 'Progress updated successfully', enrolledProgram: enrolledPrograms[programIndex] })
   } catch (err) {
     console.error('Error updating progress:', err)
     res.status(500).json({ message: 'Failed to update progress' })
@@ -158,24 +195,34 @@ export async function cancelEnrollment(req: AuthRequest, res: Response) {
       return res.status(400).json({ message: 'Program ID is required' })
     }
     
-    const user = await User.findById(req.user.id)
-    if (!user) {
+    const supabase = getSupabaseClient()
+    const { data: user, error } = await supabase
+      .from('users')
+      .select('enrolled_programs')
+      .eq('id', req.user.id)
+      .single()
+      
+    if (error || !user) {
       return res.status(404).json({ message: 'User not found' })
     }
     
     // Find enrolled program
-    const enrolledProgram = user.enrolledPrograms?.find(
-      (p: any) => p.programId.toString() === programId
+    const enrolledPrograms = user.enrolled_programs || []
+    const programIndex = enrolledPrograms.findIndex(
+      (p: any) => p.programId === programId
     )
     
-    if (!enrolledProgram) {
+    if (programIndex === -1) {
       return res.status(404).json({ message: 'Program enrollment not found' })
     }
     
     // Update status to cancelled
-    enrolledProgram.status = 'cancelled'
+    enrolledPrograms[programIndex].status = 'cancelled'
     
-    await user.save()
+    await supabase
+      .from('users')
+      .update({ enrolled_programs: enrolledPrograms })
+      .eq('id', req.user.id)
     
     res.json({ message: 'Enrollment cancelled successfully' })
   } catch (err) {

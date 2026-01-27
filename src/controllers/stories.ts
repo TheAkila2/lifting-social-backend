@@ -1,10 +1,18 @@
 import { Request, Response } from 'express'
-import { Story } from '../models/story'
+import { getSupabaseClient } from '../utils/db'
 
 export async function listStories(req: Request, res: Response) {
   try {
-    const stories = await Story.find().sort({ featured: -1, publishedAt: -1 }).limit(50)
-    return res.json(stories)
+    const supabase = getSupabaseClient()
+    const { data: stories, error } = await supabase
+      .from('stories')
+      .select('*')
+      .order('featured', { ascending: false })
+      .order('published_at', { ascending: false })
+      .limit(50)
+    
+    if (error) throw error
+    return res.json(stories || [])
   } catch (err) {
     console.error(err)
     return res.status(500).json({ message: 'Server error' })
@@ -14,8 +22,14 @@ export async function listStories(req: Request, res: Response) {
 export async function getStory(req: Request, res: Response) {
   try {
     const { slug } = req.params
-    const story = await Story.findOne({ slug })
-    if (!story) return res.status(404).json({ message: 'Not found' })
+    const supabase = getSupabaseClient()
+    const { data: story, error } = await supabase
+      .from('stories')
+      .select('*')
+      .eq('slug', slug)
+      .single()
+    
+    if (error || !story) return res.status(404).json({ message: 'Not found' })
     return res.json(story)
   } catch (err) {
     console.error(err)
@@ -34,28 +48,44 @@ export async function createStory(req: Request, res: Response) {
       return res.status(400).json({ message: 'Title, slug, and excerpt are required' })
     }
 
+    const supabase = getSupabaseClient()
+    
     // Check if slug already exists
-    const existing = await Story.findOne({ slug })
+    const { data: existing } = await supabase
+      .from('stories')
+      .select('id')
+      .eq('slug', slug)
+      .single()
+    
     if (existing) {
       return res.status(400).json({ message: 'Story with this slug already exists' })
     }
 
-    const story = await Story.create({
-      title,
-      slug,
-      excerpt,
-      content,
-      author,
-      coverImage,
-      image,
-      category,
-      categoryColor,
-      tags,
-      readTime,
-      videoId,
-      featured: featured || false,
-      views: 0,
-    })
+    const { data: story, error } = await supabase
+      .from('stories')
+      .insert([{
+        title,
+        slug,
+        excerpt,
+        content,
+        author,
+        cover_image: coverImage,
+        image,
+        category,
+        category_color: categoryColor,
+        tags,
+        read_time: readTime,
+        video_id: videoId,
+        featured: featured || false,
+        views: 0,
+      }])
+      .select()
+      .single()
+
+    if (error) {
+      console.error('Create story error:', error)
+      return res.status(500).json({ message: 'Failed to create story' })
+    }
 
     return res.status(201).json(story)
   } catch (err) {
@@ -68,14 +98,31 @@ export async function updateStory(req: Request, res: Response) {
   try {
     const { id } = req.params
     const updates = req.body
+    
+    // Convert camelCase to snake_case for database columns
+    const dbUpdates: any = {}
+    if (updates.coverImage) dbUpdates.cover_image = updates.coverImage
+    if (updates.categoryColor) dbUpdates.category_color = updates.categoryColor
+    if (updates.readTime) dbUpdates.read_time = updates.readTime
+    if (updates.videoId) dbUpdates.video_id = updates.videoId
+    if (updates.publishedAt) dbUpdates.published_at = updates.publishedAt
+    
+    // Copy over other fields
+    Object.keys(updates).forEach(key => {
+      if (!['coverImage', 'categoryColor', 'readTime', 'videoId', 'publishedAt'].includes(key)) {
+        dbUpdates[key] = updates[key]
+      }
+    })
 
-    const story = await Story.findByIdAndUpdate(
-      id,
-      { $set: updates },
-      { new: true, runValidators: true }
-    )
+    const supabase = getSupabaseClient()
+    const { data: story, error } = await supabase
+      .from('stories')
+      .update(dbUpdates)
+      .eq('id', id)
+      .select()
+      .single()
 
-    if (!story) {
+    if (error || !story) {
       return res.status(404).json({ message: 'Story not found' })
     }
 
@@ -89,9 +136,15 @@ export async function updateStory(req: Request, res: Response) {
 export async function deleteStory(req: Request, res: Response) {
   try {
     const { id } = req.params
-    const story = await Story.findByIdAndDelete(id)
+    const supabase = getSupabaseClient()
+    const { data: story, error } = await supabase
+      .from('stories')
+      .delete()
+      .eq('id', id)
+      .select()
+      .single()
 
-    if (!story) {
+    if (error || !story) {
       return res.status(404).json({ message: 'Story not found' })
     }
 

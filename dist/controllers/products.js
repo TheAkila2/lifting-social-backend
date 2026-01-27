@@ -5,11 +5,17 @@ exports.getProduct = getProduct;
 exports.createProduct = createProduct;
 exports.updateProduct = updateProduct;
 exports.deleteProduct = deleteProduct;
-const product_1 = require("../models/product");
+const db_1 = require("../utils/db");
 async function listProducts(req, res) {
     try {
-        const products = await product_1.Product.find().limit(50);
-        return res.json(products);
+        const supabase = (0, db_1.getSupabaseClient)();
+        const { data: products, error } = await supabase
+            .from('products')
+            .select('*')
+            .limit(50);
+        if (error)
+            throw error;
+        return res.json(products || []);
     }
     catch (err) {
         console.error(err);
@@ -19,8 +25,13 @@ async function listProducts(req, res) {
 async function getProduct(req, res) {
     try {
         const { id } = req.params;
-        const product = await product_1.Product.findOne({ _id: id });
-        if (!product)
+        const supabase = (0, db_1.getSupabaseClient)();
+        const { data: product, error } = await supabase
+            .from('products')
+            .select('*')
+            .eq('id', id)
+            .single();
+        if (error || !product)
             return res.status(404).json({ message: 'Not found' });
         return res.json(product);
     }
@@ -35,23 +46,36 @@ async function createProduct(req, res) {
         if (!name || !slug || !price) {
             return res.status(400).json({ message: 'Name, slug, and price are required' });
         }
+        const supabase = (0, db_1.getSupabaseClient)();
         // Check if slug already exists
-        const existing = await product_1.Product.findOne({ slug });
+        const { data: existing } = await supabase
+            .from('products')
+            .select('id')
+            .eq('slug', slug)
+            .single();
         if (existing) {
             return res.status(400).json({ message: 'Product with this slug already exists' });
         }
-        const product = await product_1.Product.create({
-            name,
-            slug,
-            price,
-            comparePrice,
-            image,
-            description,
-            category,
-            inventory: inventory || 0,
-            inStock: inStock !== undefined ? inStock : true,
-            featured: featured || false,
-        });
+        const { data: product, error } = await supabase
+            .from('products')
+            .insert([{
+                name,
+                slug,
+                price,
+                compare_price: comparePrice,
+                image,
+                description,
+                category,
+                inventory: inventory || 0,
+                in_stock: inStock !== undefined ? inStock : true,
+                featured: featured || false,
+            }])
+            .select()
+            .single();
+        if (error) {
+            console.error('Create product error:', error);
+            return res.status(500).json({ message: 'Failed to create product' });
+        }
         return res.status(201).json(product);
     }
     catch (err) {
@@ -63,8 +87,26 @@ async function updateProduct(req, res) {
     try {
         const { id } = req.params;
         const updates = req.body;
-        const product = await product_1.Product.findByIdAndUpdate(id, { $set: updates }, { new: true, runValidators: true });
-        if (!product) {
+        // Convert camelCase to snake_case for database columns
+        const dbUpdates = {};
+        if (updates.comparePrice !== undefined)
+            dbUpdates.compare_price = updates.comparePrice;
+        if (updates.inStock !== undefined)
+            dbUpdates.in_stock = updates.inStock;
+        // Copy over other fields
+        Object.keys(updates).forEach(key => {
+            if (!['comparePrice', 'inStock'].includes(key)) {
+                dbUpdates[key] = updates[key];
+            }
+        });
+        const supabase = (0, db_1.getSupabaseClient)();
+        const { data: product, error } = await supabase
+            .from('products')
+            .update(dbUpdates)
+            .eq('id', id)
+            .select()
+            .single();
+        if (error || !product) {
             return res.status(404).json({ message: 'Product not found' });
         }
         return res.json(product);
@@ -78,8 +120,14 @@ async function deleteProduct(req, res) {
     try {
         const { id } = req.params;
         console.log('Attempting to delete product with ID:', id);
-        const product = await product_1.Product.findByIdAndDelete(id);
-        if (!product) {
+        const supabase = (0, db_1.getSupabaseClient)();
+        const { data: product, error } = await supabase
+            .from('products')
+            .delete()
+            .eq('id', id)
+            .select()
+            .single();
+        if (error || !product) {
             console.log('Product not found:', id);
             return res.status(404).json({ message: 'Product not found' });
         }

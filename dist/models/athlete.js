@@ -41,6 +41,16 @@ const AthleteSchema = new mongoose_1.Schema({
     bio: { type: String },
     image: { type: String },
     category: { type: String },
+    gender: { type: String },
+    snatch: { type: Number },
+    cleanAndJerk: { type: Number },
+    total: { type: Number },
+    achievements: { type: String },
+    goldMedals: { type: Number, default: 0 },
+    silverMedals: { type: Number, default: 0 },
+    bronzeMedals: { type: Number, default: 0 },
+    instagram: { type: String },
+    facebook: { type: String },
     featured: { type: Boolean, default: false },
 }, { timestamps: true });
 exports.Athlete = mongoose_1.default.models.Athlete || mongoose_1.default.model('Athlete', AthleteSchema);

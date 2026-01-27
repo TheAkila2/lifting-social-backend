@@ -1,50 +1,39 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.getStats = getStats;
-const athlete_1 = require("../models/athlete");
-const story_1 = require("../models/story");
-const event_1 = require("../models/event");
-const product_1 = require("../models/product");
-const user_1 = require("../models/user");
+const db_1 = require("../utils/db");
 async function getStats(req, res) {
     try {
-        // Get counts from each collection
-        const [athleteCount, storyCount, eventCount, productCount, userCount, totalMedals,] = await Promise.all([
-            athlete_1.Athlete.countDocuments(),
-            story_1.Story.countDocuments(),
-            event_1.Event.countDocuments(),
-            product_1.Product.countDocuments(),
-            user_1.User.countDocuments(),
-            // Calculate total medals from athletes
-            athlete_1.Athlete.aggregate([
-                {
-                    $group: {
-                        _id: null,
-                        gold: { $sum: '$medals.gold' },
-                        silver: { $sum: '$medals.silver' },
-                        bronze: { $sum: '$medals.bronze' },
-                    },
-                },
-            ]),
+        const supabase = (0, db_1.getSupabaseClient)();
+        // Get counts from each table
+        const [athleteResult, storyResult, eventResult, productResult, userResult,] = await Promise.all([
+            supabase.from('athletes').select('*', { count: 'exact', head: true }),
+            supabase.from('stories').select('*', { count: 'exact', head: true }),
+            supabase.from('events').select('*', { count: 'exact', head: true }),
+            supabase.from('products').select('*', { count: 'exact', head: true }),
+            supabase.from('users').select('*', { count: 'exact', head: true }),
         ]);
-        const medals = totalMedals[0] || { gold: 0, silver: 0, bronze: 0 };
+        // Get total medals from athletes
+        const { data: athletes } = await supabase
+            .from('athletes')
+            .select('gold_medals, silver_medals, bronze_medals');
+        const medals = athletes?.reduce((acc, athlete) => ({
+            gold: acc.gold + (athlete.gold_medals || 0),
+            silver: acc.silver + (athlete.silver_medals || 0),
+            bronze: acc.bronze + (athlete.bronze_medals || 0),
+        }), { gold: 0, silver: 0, bronze: 0 }) || { gold: 0, silver: 0, bronze: 0 };
         const totalMedalCount = medals.gold + medals.silver + medals.bronze;
         // Calculate total views from stories
-        const storyViews = await story_1.Story.aggregate([
-            {
-                $group: {
-                    _id: null,
-                    totalViews: { $sum: '$views' },
-                },
-            },
-        ]);
-        const totalStoryViews = storyViews[0]?.totalViews || 0;
+        const { data: stories } = await supabase
+            .from('stories')
+            .select('views');
+        const totalStoryViews = stories?.reduce((sum, story) => sum + (story.views || 0), 0) || 0;
         res.json({
-            athletes: athleteCount,
-            stories: storyCount,
-            events: eventCount,
-            products: productCount,
-            users: userCount,
+            athletes: athleteResult.count || 0,
+            stories: storyResult.count || 0,
+            events: eventResult.count || 0,
+            products: productResult.count || 0,
+            users: userResult.count || 0,
             medals: {
                 total: totalMedalCount,
                 gold: medals.gold,

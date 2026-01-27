@@ -10,11 +10,16 @@ const config_1 = require("./config");
 const db_1 = require("./utils/db");
 async function main() {
     try {
-        await (0, db_1.connectDB)();
-        console.log('Connected to MongoDB');
+        const connected = await (0, db_1.testConnection)();
+        if (connected) {
+            console.log('Connected to Supabase');
+        }
+        else {
+            console.warn('Supabase connection test failed');
+        }
     }
     catch (err) {
-        console.warn('MongoDB connection warning:', err);
+        console.warn('Supabase connection warning:', err);
     }
     const app = (0, express_1.default)();
     app.use((0, cors_1.default)());

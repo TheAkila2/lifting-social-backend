@@ -46,6 +46,7 @@ const statsCtrl = __importStar(require("./controllers/stats"));
 const profileCtrl = __importStar(require("./controllers/profile"));
 const ordersCtrl = __importStar(require("./controllers/orders"));
 const programsCtrl = __importStar(require("./controllers/programs"));
+const chatCtrl = __importStar(require("./controllers/chat"));
 const auth_1 = require("./middleware/auth");
 const router = (0, express_1.Router)();
 // Auth
@@ -116,4 +117,6 @@ router.post('/api/programs/enroll', auth_1.requireAuth, programsCtrl.enrollProgr
 router.get('/api/programs/enrolled', auth_1.requireAuth, programsCtrl.getEnrolledPrograms);
 router.put('/api/programs/progress', auth_1.requireAuth, programsCtrl.updateProgress);
 router.post('/api/programs/cancel', auth_1.requireAuth, programsCtrl.cancelEnrollment);
+// Chat (proxies to Python AI service)
+router.post('/api/chat', chatCtrl.handleChat);
 exports.default = router;

@@ -1,8 +1,6 @@
 import { Response } from 'express'
 import { AuthRequest } from '../middleware/auth'
-import { Order } from '../models/order'
-import { User } from '../models/user'
-import { Product } from '../models/product'
+import { getSupabaseClient } from '../utils/db'
 
 // Create new order
 export async function createOrder(req: AuthRequest, res: Response) {
@@ -19,17 +17,24 @@ export async function createOrder(req: AuthRequest, res: Response) {
       return res.status(400).json({ message: 'Order must contain at least one item' })
     }
     
+    const supabase = getSupabaseClient()
+    
     // Calculate totals
     let subtotal = 0
     const orderItems = []
     
     for (const item of items) {
-      const product = await Product.findById(item.productId)
-      if (!product) {
+      const { data: product, error } = await supabase
+        .from('products')
+        .select('*')
+        .eq('id', item.productId)
+        .single()
+        
+      if (error || !product) {
         return res.status(404).json({ message: `Product ${item.productId} not found` })
       }
       
-      if (!product.inStock) {
+      if (!product.in_stock) {
         return res.status(400).json({ message: `${product.name} is out of stock` })
       }
       
@@ -37,7 +42,7 @@ export async function createOrder(req: AuthRequest, res: Response) {
       subtotal += itemTotal
       
       orderItems.push({
-        productId: product._id,
+        productId: product.id,
         name: product.name,
         price: product.price,
         quantity: item.quantity,
@@ -54,18 +59,27 @@ export async function createOrder(req: AuthRequest, res: Response) {
     const total = subtotal + tax + shippingFee
     
     // Create order
-    const order = await Order.create({
-      userId: req.user.id,
-      items: orderItems,
-      subtotal,
-      tax,
-      shippingFee,
-      total,
-      shippingAddress,
-      billingAddress,
-      paymentMethod,
-      notes,
-    })
+    const { data: order, error } = await supabase
+      .from('orders')
+      .insert([{
+        user_id: req.user.id,
+        items: orderItems,
+        subtotal,
+        tax,
+        shipping_fee: shippingFee,
+        total,
+        shipping_address: shippingAddress,
+        billing_address: billingAddress,
+        payment_method: paymentMethod,
+        notes,
+      }])
+      .select()
+      .single()
+    
+    if (error) {
+      console.error('Create order error:', error)
+      return res.status(500).json({ message: 'Failed to create order' })
+    }
     
     res.status(201).json({ 
       message: 'Order created successfully', 
@@ -80,11 +94,16 @@ export async function createOrder(req: AuthRequest, res: Response) {
 // Get user's orders
 export async function getUserOrders(req: AuthRequest, res: Response) {
   try {
-    const orders = await Order.find({ userId: req.user.id })
-      .populate('items.productId')
-      .sort({ createdAt: -1 })
+    const supabase = getSupabaseClient()
+    const { data: orders, error } = await supabase
+      .from('orders')
+      .select('*')
+      .eq('user_id', req.user.id)
+      .order('created_at', { ascending: false })
     
-    res.json(orders)
+    if (error) throw error
+    
+    res.json(orders || [])
   } catch (err) {
     console.error('Error fetching orders:', err)
     res.status(500).json({ message: 'Failed to fetch orders' })
@@ -94,12 +113,15 @@ export async function getUserOrders(req: AuthRequest, res: Response) {
 // Get single order
 export async function getOrder(req: AuthRequest, res: Response) {
   try {
-    const order = await Order.findOne({
-      _id: req.params.id,
-      userId: req.user.id
-    }).populate('items.productId')
+    const supabase = getSupabaseClient()
+    const { data: order, error } = await supabase
+      .from('orders')
+      .select('*')
+      .eq('id', req.params.id)
+      .eq('user_id', req.user.id)
+      .single()
     
-    if (!order) {
+    if (error || !order) {
       return res.status(404).json({ message: 'Order not found' })
     }
     
@@ -113,17 +135,25 @@ export async function getOrder(req: AuthRequest, res: Response) {
 // Reorder (create new order from existing one)
 export async function reorder(req: AuthRequest, res: Response) {
   try {
-    const oldOrder = await Order.findOne({
-      _id: req.params.id,
-      userId: req.user.id
-    })
+    const supabase = getSupabaseClient()
+    const { data: oldOrder, error: orderError } = await supabase
+      .from('orders')
+      .select('*')
+      .eq('id', req.params.id)
+      .eq('user_id', req.user.id)
+      .single()
     
-    if (!oldOrder) {
+    if (orderError || !oldOrder) {
       return res.status(404).json({ message: 'Order not found' })
     }
     
     // Get user's current addresses
-    const user = await User.findById(req.user.id)
+    const { data: user } = await supabase
+      .from('users')
+      .select('shipping_address, billing_address')
+      .eq('id', req.user.id)
+      .single()
+    
     if (!user) {
       return res.status(404).json({ message: 'User not found' })
     }
@@ -133,15 +163,20 @@ export async function reorder(req: AuthRequest, res: Response) {
     let subtotal = 0
     
     for (const item of oldOrder.items) {
-      const product = await Product.findById(item.productId)
-      if (!product || !product.inStock) {
+      const { data: product } = await supabase
+        .from('products')
+        .select('*')
+        .eq('id', item.productId)
+        .single()
+        
+      if (!product || !product.in_stock) {
         continue // Skip unavailable products
       }
       
       items.push({
-        productId: product._id,
+        productId: product.id,
         name: product.name,
-        price: product.price, // Use current price
+        price: product.price,
         quantity: item.quantity,
         image: product.image,
       })
@@ -157,18 +192,27 @@ export async function reorder(req: AuthRequest, res: Response) {
     const shippingFee = subtotal >= 5000 ? 0 : 500
     const total = subtotal + tax + shippingFee
     
-    const newOrder = await Order.create({
-      userId: req.user.id,
-      items,
-      subtotal,
-      tax,
-      shippingFee,
-      total,
-      shippingAddress: user.shippingAddress || oldOrder.shippingAddress,
-      billingAddress: user.billingAddress || oldOrder.billingAddress,
-      paymentMethod: oldOrder.paymentMethod,
-      notes: `Reorder of ${oldOrder.orderNumber}`,
-    })
+    const { data: newOrder, error: createError } = await supabase
+      .from('orders')
+      .insert([{
+        user_id: req.user.id,
+        items,
+        subtotal,
+        tax,
+        shipping_fee: shippingFee,
+        total,
+        shipping_address: user.shipping_address || oldOrder.shipping_address,
+        billing_address: user.billing_address || oldOrder.billing_address,
+        payment_method: oldOrder.payment_method,
+        notes: `Reorder of ${oldOrder.order_number}`,
+      }])
+      .select()
+      .single()
+    
+    if (createError) {
+      console.error('Reorder error:', createError)
+      return res.status(500).json({ message: 'Failed to reorder' })
+    }
     
     res.status(201).json({ 
       message: 'Order created successfully', 
@@ -180,26 +224,35 @@ export async function reorder(req: AuthRequest, res: Response) {
   }
 }
 
-// Cancel order (only if pending or processing)
+// Cancel order
 export async function cancelOrder(req: AuthRequest, res: Response) {
   try {
-    const order = await Order.findOne({
-      _id: req.params.id,
-      userId: req.user.id
-    })
+    const supabase = getSupabaseClient()
+    const { data: order, error } = await supabase
+      .from('orders')
+      .select('*')
+      .eq('id', req.params.id)
+      .eq('user_id', req.user.id)
+      .single()
     
-    if (!order) {
+    if (error || !order) {
       return res.status(404).json({ message: 'Order not found' })
     }
     
-    if (!['pending', 'processing'].includes(order.orderStatus)) {
+    if (!['pending', 'processing'].includes(order.order_status)) {
       return res.status(400).json({ message: 'Order cannot be cancelled at this stage' })
     }
     
-    order.orderStatus = 'cancelled'
-    await order.save()
+    const { data: updatedOrder, error: updateError } = await supabase
+      .from('orders')
+      .update({ order_status: 'cancelled' })
+      .eq('id', req.params.id)
+      .select()
+      .single()
     
-    res.json({ message: 'Order cancelled successfully', order })
+    if (updateError) throw updateError
+    
+    res.json({ message: 'Order cancelled successfully', order: updatedOrder })
   } catch (err) {
     console.error('Error cancelling order:', err)
     res.status(500).json({ message: 'Failed to cancel order' })
@@ -210,17 +263,21 @@ export async function cancelOrder(req: AuthRequest, res: Response) {
 export async function getAllOrders(req: AuthRequest, res: Response) {
   try {
     const { status, paymentStatus } = req.query
-    const filter: any = {}
+    const supabase = getSupabaseClient()
     
-    if (status) filter.orderStatus = status
-    if (paymentStatus) filter.paymentStatus = paymentStatus
+    let query = supabase
+      .from('orders')
+      .select('*')
+      .order('created_at', { ascending: false })
     
-    const orders = await Order.find(filter)
-      .populate('userId', 'name email')
-      .populate('items.productId')
-      .sort({ createdAt: -1 })
+    if (status) query = query.eq('order_status', status)
+    if (paymentStatus) query = query.eq('payment_status', paymentStatus)
     
-    res.json(orders)
+    const { data: orders, error } = await query
+    
+    if (error) throw error
+    
+    res.json(orders || [])
   } catch (err) {
     console.error('Error fetching all orders:', err)
     res.status(500).json({ message: 'Failed to fetch orders' })
@@ -232,13 +289,18 @@ export async function updateOrderStatus(req: AuthRequest, res: Response) {
   try {
     const { orderStatus, trackingNumber } = req.body
     
-    const order = await Order.findByIdAndUpdate(
-      req.params.id,
-      { orderStatus, trackingNumber },
-      { new: true }
-    )
+    const supabase = getSupabaseClient()
+    const { data: order, error } = await supabase
+      .from('orders')
+      .update({ 
+        order_status: orderStatus, 
+        tracking_number: trackingNumber 
+      })
+      .eq('id', req.params.id)
+      .select()
+      .single()
     
-    if (!order) {
+    if (error || !order) {
       return res.status(404).json({ message: 'Order not found' })
     }
     
