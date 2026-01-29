@@ -47,6 +47,9 @@ const profileCtrl = __importStar(require("./controllers/profile"));
 const ordersCtrl = __importStar(require("./controllers/orders"));
 const programsCtrl = __importStar(require("./controllers/programs"));
 const chatCtrl = __importStar(require("./controllers/chat"));
+const rssCtrl = __importStar(require("./controllers/rss"));
+const eventRegCtrl = __importStar(require("./controllers/eventRegistrations"));
+const wlSystemCtrl = __importStar(require("./controllers/wlSystemSync"));
 const auth_1 = require("./middleware/auth");
 const router = (0, express_1.Router)();
 // Auth
@@ -76,7 +79,24 @@ router.get('/api/events/:slug', eventsCtrl.getEvent);
 router.post('/api/events', auth_1.requireAdmin, eventsCtrl.createEvent);
 router.put('/api/events/:id', auth_1.requireAdmin, eventsCtrl.updateEvent);
 router.delete('/api/events/:id', auth_1.requireAdmin, eventsCtrl.deleteEvent);
-router.post('/api/events/:id/register', auth_1.requireAuth, eventsCtrl.registerForEvent);
+router.get('/api/events/:eventId/preliminary-entries', eventRegCtrl.getPreliminaryEntries);
+router.get('/api/events/:eventId/final-entries', eventRegCtrl.getFinalEntries);
+// Event Registrations (authenticated users)
+router.get('/api/registrations', auth_1.requireAuth, eventRegCtrl.getMyRegistrations);
+router.get('/api/registrations/:id', auth_1.requireAuth, eventRegCtrl.getRegistration);
+router.post('/api/registrations', auth_1.requireAuth, eventRegCtrl.registerForEvent);
+router.get('/api/registrations/check/:eventId', auth_1.requireAuth, eventRegCtrl.checkEventRegistration);
+router.post('/api/registrations/:id/preliminary', auth_1.requireAuth, eventRegCtrl.submitPreliminaryEntry);
+router.post('/api/registrations/:id/final', auth_1.requireAuth, eventRegCtrl.submitFinalEntry);
+router.post('/api/registrations/:id/pay', auth_1.requireAuth, eventRegCtrl.payEntryFee);
+router.post('/api/registrations/:id/withdraw', auth_1.requireAuth, eventRegCtrl.withdrawFromEvent);
+// Event Registrations (admin)
+router.get('/api/admin/events/:eventId/registrations', auth_1.requireAdmin, eventRegCtrl.getEventRegistrations);
+router.get('/api/admin/events/:eventId/registrations/stats', auth_1.requireAdmin, eventRegCtrl.getEventRegistrationStats);
+router.put('/api/admin/registrations/:id/status', auth_1.requireAdmin, eventRegCtrl.updateRegistrationStatus);
+router.post('/api/admin/registrations/approve-preliminary', auth_1.requireAdmin, eventRegCtrl.bulkApprovePreliminary);
+router.post('/api/admin/registrations/approve-final', auth_1.requireAdmin, eventRegCtrl.bulkApproveFinal);
+router.post('/api/admin/events/:eventId/assign-lots', auth_1.requireAdmin, eventRegCtrl.assignLotNumbers);
 // Coaches (public reads, admin-only writes)
 router.get('/api/coaches', coachesCtrl.listCoaches);
 router.get('/api/coaches/:id', coachesCtrl.getCoach);
@@ -87,8 +107,8 @@ router.delete('/api/coaches/:id', auth_1.requireAdmin, coachesCtrl.deleteCoach);
 router.get('/api/health', (_req, res) => res.json({ ok: true, now: Date.now() }));
 // Stats (public endpoint)
 router.get('/api/stats', statsCtrl.getStats);
-// Uploads (admin-only)
-router.post('/api/uploads', auth_1.requireAdmin, uploadsCtrl.uploadHandler);
+// Uploads (authenticated users can upload images)
+router.post('/api/uploads', auth_1.requireAuth, uploadsCtrl.uploadMiddleware, uploadsCtrl.uploadHandler);
 // Payments (authenticated users can create, webhook is public)
 router.post('/api/payments/create', auth_1.requireAuth, paymentsCtrl.createPayment);
 router.post('/api/payments/webhook', paymentsCtrl.paymentWebhook);
@@ -119,4 +139,24 @@ router.put('/api/programs/progress', auth_1.requireAuth, programsCtrl.updateProg
 router.post('/api/programs/cancel', auth_1.requireAuth, programsCtrl.cancelEnrollment);
 // Chat (proxies to Python AI service)
 router.post('/api/chat', chatCtrl.handleChat);
+// RSS Feeds (admin manages feeds, public can see them)
+router.get('/api/rss-feeds', rssCtrl.listRSSFeeds);
+router.get('/api/rss-feeds/:id', rssCtrl.getRSSFeed);
+router.post('/api/rss-feeds', auth_1.requireAdmin, rssCtrl.createRSSFeed);
+router.put('/api/rss-feeds/:id', auth_1.requireAdmin, rssCtrl.updateRSSFeed);
+router.delete('/api/rss-feeds/:id', auth_1.requireAdmin, rssCtrl.deleteRSSFeed);
+router.post('/api/rss-feeds/refresh', auth_1.requireAdmin, rssCtrl.refreshAllFeeds);
+router.post('/api/rss-feeds/:id/refresh', auth_1.requireAdmin, rssCtrl.refreshSingleFeed);
+router.get('/api/rss-feeds/cron/status', auth_1.requireAdmin, rssCtrl.getCronStatus);
+// WL-System Integration (webhooks from WL-System - no auth required for incoming webhooks)
+router.post('/api/wl-system/sync/competition', wlSystemCtrl.syncCompetitionFromWLSystem);
+router.patch('/api/wl-system/sync/competition/:wlCompetitionId/status', wlSystemCtrl.updateCompetitionStatus);
+router.post('/api/wl-system/sync/results/live', wlSystemCtrl.receiveLiveResults);
+router.post('/api/wl-system/sync/results/final', wlSystemCtrl.receiveFinalResults);
+router.post('/api/wl-system/sync/live-state', wlSystemCtrl.updateLiveCompetitionState);
+// WL-System Integration (outgoing sync from website - admin only)
+router.post('/api/wl-system/sync/registrations', auth_1.requireAdmin, wlSystemCtrl.syncRegistrationsToWLSystem);
+// WL-System Query Endpoints (public/authenticated)
+router.get('/api/wl-system/sync/status/:eventId', auth_1.requireAuth, wlSystemCtrl.getSyncStatus);
+router.get('/api/wl-system/scoreboard/:eventId', wlSystemCtrl.getLiveScoreboard);
 exports.default = router;

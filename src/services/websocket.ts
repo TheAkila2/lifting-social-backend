@@ -1,0 +1,248 @@
+import { Server } from 'socket.io';
+import { getSupabaseClient } from '../utils/db';
+import { Server as HttpServer } from 'http';
+
+let io: Server | null = null;
+
+/**
+ * Initialize WebSocket server for live competition updates
+ */
+export const initializeWebSocket = (httpServer: HttpServer) => {
+  io = new Server(httpServer, {
+    cors: {
+      origin: process.env.FRONTEND_URL || 'http://localhost:3000',
+      methods: ['GET', 'POST'],
+      credentials: true
+    },
+    transports: ['websocket', 'polling']
+  });
+
+  io.on('connection', (socket) => {
+    console.log(`Client connected: ${socket.id}`);
+
+    // Join event-specific room
+    socket.on('join-competition', (eventId: string) => {
+      socket.join(`competition:${eventId}`);
+      console.log(`Client ${socket.id} joined competition ${eventId}`);
+    });
+
+    // Leave event room
+    socket.on('leave-competition', (eventId: string) => {
+      socket.leave(`competition:${eventId}`);
+      console.log(`Client ${socket.id} left competition ${eventId}`);
+    });
+
+    // Admin commands for testing
+    socket.on('admin-test-update', async (data) => {
+      const { eventId, type, payload } = data;
+      await broadcastLiveUpdate(eventId, type, payload);
+    });
+
+    socket.on('disconnect', () => {
+      console.log(`Client disconnected: ${socket.id}`);
+    });
+  });
+
+  // Set up database change listeners
+  setupDatabaseListeners();
+
+  return io;
+};
+
+/**
+ * Broadcast live update to all clients watching an event
+ */
+export const broadcastLiveUpdate = async (eventId: string, updateType: string, data: any) => {
+  if (!io) {
+    console.error('WebSocket server not initialized');
+    return;
+  }
+
+  const room = `competition:${eventId}`;
+  
+  io.to(room).emit('live-update', {
+    type: updateType,
+    timestamp: new Date().toISOString(),
+    data
+  });
+
+  console.log(`Broadcast ${updateType} to room ${room}`, data);
+};
+
+/**
+ * Set up real-time listeners for database changes
+ */
+const setupDatabaseListeners = () => {
+  const supabase = getSupabaseClient();
+  
+  // Listen for live competition state changes
+  const liveStateChannel = supabase
+    .channel('live_competition_state_changes')
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'live_competition_state'
+      },
+      async (payload) => {
+        const state = payload.new as any;
+        
+        if (state && state.event_id) {
+          await broadcastLiveUpdate(state.event_id, 'state_update', {
+            current_session: state.current_session,
+            current_group: state.current_group,
+            current_lift_type: state.current_lift_type,
+            current_athlete_name: state.current_athlete_name,
+            current_attempt_number: state.current_attempt_number,
+            current_weight: state.current_weight,
+            timer_running: state.timer_running,
+            timer_remaining: state.timer_remaining,
+            referee_decisions: state.referee_decisions,
+            next_athlete_name: state.next_athlete_name,
+            next_weight: state.next_weight,
+            lifting_order: state.lifting_order,
+            last_update: state.last_update
+          });
+        }
+      }
+    )
+    .subscribe();
+
+  // Listen for competition results changes (lift attempts)
+  const resultsChannel = supabase
+    .channel('competition_results_changes')
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'competition_results'
+      },
+      async (payload) => {
+        const result = payload.new as any;
+        
+        if (result && result.event_id) {
+          // Get athlete name
+          const { data: registration } = await supabase
+            .from('event_registrations')
+            .select('users:user_id(name), weight_category, lot_number')
+            .eq('id', result.registration_id)
+            .single();
+
+          const regData = registration as any;
+
+          await broadcastLiveUpdate(result.event_id, 'result_update', {
+            registration_id: result.registration_id,
+            athlete_name: regData?.users?.name,
+            weight_category: regData?.weight_category,
+            lot_number: regData?.lot_number,
+            snatch_1_result: result.snatch_1_result,
+            snatch_1_weight: result.snatch_1_weight,
+            snatch_2_result: result.snatch_2_result,
+            snatch_2_weight: result.snatch_2_weight,
+            snatch_3_result: result.snatch_3_result,
+            snatch_3_weight: result.snatch_3_weight,
+            best_snatch: result.best_snatch,
+            clean_jerk_1_result: result.clean_jerk_1_result,
+            clean_jerk_1_weight: result.clean_jerk_1_weight,
+            clean_jerk_2_result: result.clean_jerk_2_result,
+            clean_jerk_2_weight: result.clean_jerk_2_weight,
+            clean_jerk_3_result: result.clean_jerk_3_result,
+            clean_jerk_3_weight: result.clean_jerk_3_weight,
+            best_clean_jerk: result.best_clean_jerk,
+            total: result.total,
+            category_rank: result.category_rank
+          });
+        }
+      }
+    )
+    .subscribe();
+
+  console.log('Database listeners initialized');
+};
+
+/**
+ * Broadcast timer update
+ */
+export const broadcastTimerUpdate = async (eventId: string, timerData: {
+  running: boolean;
+  remaining: number;
+  started_at?: string;
+}) => {
+  await broadcastLiveUpdate(eventId, 'timer_update', timerData);
+};
+
+/**
+ * Broadcast referee decision
+ */
+export const broadcastRefereeDecision = async (eventId: string, decisionData: {
+  athlete_name: string;
+  attempt_type: string;
+  attempt_number: number;
+  weight: number;
+  decisions: any;
+  final_result: 'good_lift' | 'no_lift';
+}) => {
+  await broadcastLiveUpdate(eventId, 'referee_decision', decisionData);
+};
+
+/**
+ * Broadcast lifting order change
+ */
+export const broadcastLiftingOrderUpdate = async (eventId: string, orderData: {
+  lifting_order: any[];
+  next_athlete: any;
+}) => {
+  await broadcastLiveUpdate(eventId, 'lifting_order_update', orderData);
+};
+
+/**
+ * Broadcast competition started
+ */
+export const broadcastCompetitionStart = async (eventId: string, sessionData: {
+  session_number: number;
+  group: string;
+  lift_type: 'snatch' | 'clean_jerk';
+}) => {
+  await broadcastLiveUpdate(eventId, 'competition_start', sessionData);
+};
+
+/**
+ * Broadcast competition paused/break
+ */
+export const broadcastCompetitionBreak = async (eventId: string, breakData: {
+  reason: string;
+  duration_minutes?: number;
+}) => {
+  await broadcastLiveUpdate(eventId, 'competition_break', breakData);
+};
+
+/**
+ * Broadcast session completed
+ */
+export const broadcastSessionComplete = async (eventId: string, sessionData: {
+  session_number: number;
+  group: string;
+  results: any[];
+}) => {
+  await broadcastLiveUpdate(eventId, 'session_complete', sessionData);
+};
+
+/**
+ * Get WebSocket server instance
+ */
+export const getIO = (): Server | null => {
+  return io;
+};
+
+/**
+ * Close WebSocket connections
+ */
+export const closeWebSocket = () => {
+  if (io) {
+    io.close();
+    io = null;
+    console.log('WebSocket server closed');
+  }
+};

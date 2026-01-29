@@ -12,9 +12,8 @@ async function listStories(req, res) {
         const { data: stories, error } = await supabase
             .from('stories')
             .select('*')
-            .order('featured', { ascending: false })
             .order('published_at', { ascending: false })
-            .limit(50);
+            .limit(100);
         if (error)
             throw error;
         return res.json(stories || []);

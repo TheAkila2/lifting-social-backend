@@ -16,7 +16,7 @@ async function signup(req, res) {
         const supabase = (0, db_1.getSupabaseClient)();
         // Check if user exists
         const { data: existing } = await supabase
-            .from('users')
+            .from('website_users')
             .select('id')
             .eq('email', email)
             .single();
@@ -25,7 +25,7 @@ async function signup(req, res) {
         const hash = await bcryptjs_1.default.hash(password, 10);
         // Create user
         const { data: user, error } = await supabase
-            .from('users')
+            .from('website_users')
             .insert([{
                 name,
                 email,
@@ -62,7 +62,7 @@ async function login(req, res) {
         const supabase = (0, db_1.getSupabaseClient)();
         // Find user by email
         const { data: user, error } = await supabase
-            .from('users')
+            .from('website_users')
             .select('*')
             .eq('email', email)
             .single();

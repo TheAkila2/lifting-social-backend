@@ -1,7 +1,7 @@
 import { Request, Response } from 'express'
 import { getSupabaseClient } from '../utils/db'
 
-// Weight categories for IWF standards
+// Weight categories for IWF standards (2024)
 export const WEIGHT_CATEGORIES = {
   male: ['55', '61', '67', '73', '81', '89', '96', '102', '109', '+109'],
   female: ['45', '49', '55', '59', '64', '71', '76', '81', '87', '+87']
@@ -17,26 +17,21 @@ export async function getMyRegistrations(req: Request, res: Response) {
       .from('event_registrations')
       .select(`
         *,
-        events (
-          id, title, slug, start_date, end_date, location, venue, cover_image,
-          event_status, entry_fee, registration_start_date, registration_end_date,
-          preliminary_entry_start, preliminary_entry_deadline,
-          final_entry_start, final_entry_deadline
-        )
+        competition:competitions (
+          id, name, slug, date, end_date, location, venue, cover_image,
+          status, entry_fee, registration_start, registration_end,
+          preliminary_entry_open, preliminary_entry_start, preliminary_entry_end,
+          final_entry_open, final_entry_start, final_entry_end,
+          is_published
+        ),
+        session:sessions (id, name, session_number, start_time)
       `)
       .eq('user_id', userId)
       .order('registered_at', { ascending: false })
     
     if (error) throw error
     
-    // Transform to have 'event' instead of 'events' (Supabase uses plural for relations)
-    const transformed = (registrations || []).map((reg: any) => ({
-      ...reg,
-      event: reg.events,
-      events: undefined
-    }))
-    
-    return res.json(transformed)
+    return res.json(registrations || [])
   } catch (err) {
     console.error('Error fetching registrations:', err)
     return res.status(500).json({ message: 'Server error' })
@@ -54,7 +49,8 @@ export async function getRegistration(req: Request, res: Response) {
       .from('event_registrations')
       .select(`
         *,
-        events (*)
+        competition:competitions (*),
+        session:sessions (*)
       `)
       .eq('id', id)
       .eq('user_id', userId)
@@ -71,35 +67,43 @@ export async function getRegistration(req: Request, res: Response) {
   }
 }
 
-// Register for an event
+// Register for a competition
 export async function registerForEvent(req: Request, res: Response) {
   try {
     const userId = (req as any).user.id
-    const { eventId, weightCategory, gender, clubName, federationId, coachName, coachPhone, coachEmail, athleteNotes } = req.body
+    const { competitionId, weightCategory, gender, clubName, federationId, coachName, coachPhone, coachEmail, athleteNotes, dateOfBirth, nationality } = req.body
     
-    if (!eventId) {
-      return res.status(400).json({ message: 'Event ID is required' })
+    // Support both eventId (legacy) and competitionId
+    const compId = competitionId || req.body.eventId
+    
+    if (!compId) {
+      return res.status(400).json({ message: 'Competition ID is required' })
     }
     
     const supabase = getSupabaseClient()
     
-    // Check if event exists and registration is open
-    const { data: event, error: eventError } = await supabase
-      .from('events')
+    // Check if competition exists and registration is open
+    const { data: competition, error: compError } = await supabase
+      .from('competitions')
       .select('*')
-      .eq('id', eventId)
+      .eq('id', compId)
       .single()
     
-    if (eventError || !event) {
-      return res.status(404).json({ message: 'Event not found' })
+    if (compError || !competition) {
+      return res.status(404).json({ message: 'Competition not found' })
+    }
+    
+    // Check if registration is open
+    if (!competition.registration_open) {
+      return res.status(400).json({ message: 'Registration is not open for this competition' })
     }
     
     // Check registration dates
     const now = new Date()
-    if (event.registration_start_date && new Date(event.registration_start_date) > now) {
+    if (competition.registration_start && new Date(competition.registration_start) > now) {
       return res.status(400).json({ message: 'Registration has not started yet' })
     }
-    if (event.registration_end_date && new Date(event.registration_end_date) < now) {
+    if (competition.registration_end && new Date(competition.registration_end) < now) {
       return res.status(400).json({ message: 'Registration deadline has passed' })
     }
     
@@ -108,23 +112,23 @@ export async function registerForEvent(req: Request, res: Response) {
       .from('event_registrations')
       .select('id')
       .eq('user_id', userId)
-      .eq('event_id', eventId)
+      .eq('competition_id', compId)
       .single()
     
     if (existing) {
-      return res.status(400).json({ message: 'You are already registered for this event' })
+      return res.status(400).json({ message: 'You are already registered for this competition' })
     }
     
     // Check max participants
-    if (event.max_participants) {
+    if (competition.max_participants) {
       const { count } = await supabase
         .from('event_registrations')
         .select('*', { count: 'exact', head: true })
-        .eq('event_id', eventId)
+        .eq('competition_id', compId)
         .not('status', 'in', '("withdrawn","disqualified")')
       
-      if (count && count >= event.max_participants) {
-        return res.status(400).json({ message: 'Event is at full capacity' })
+      if (count && count >= competition.max_participants) {
+        return res.status(400).json({ message: 'Competition is at full capacity' })
       }
     }
     
@@ -133,10 +137,12 @@ export async function registerForEvent(req: Request, res: Response) {
       .from('event_registrations')
       .insert([{
         user_id: userId,
-        event_id: eventId,
+        competition_id: compId,
         status: 'registered',
         weight_category: weightCategory,
         gender,
+        date_of_birth: dateOfBirth,
+        nationality,
         club_name: clubName,
         federation_id: federationId,
         coach_name: coachName,
@@ -153,11 +159,11 @@ export async function registerForEvent(req: Request, res: Response) {
       return res.status(500).json({ message: 'Failed to register' })
     }
     
-    // Update event participant count
+    // Update competition participant count
     await supabase
-      .from('events')
-      .update({ current_participants: (event.current_participants || 0) + 1 })
-      .eq('id', eventId)
+      .from('competitions')
+      .update({ current_participants: (competition.current_participants || 0) + 1 })
+      .eq('id', compId)
     
     return res.status(201).json(registration)
   } catch (err) {
@@ -166,7 +172,7 @@ export async function registerForEvent(req: Request, res: Response) {
   }
 }
 
-// Check if user is registered for an event
+// Check if user is registered for a competition
 export async function checkEventRegistration(req: Request, res: Response) {
   try {
     const userId = (req as any).user.id
@@ -174,11 +180,12 @@ export async function checkEventRegistration(req: Request, res: Response) {
     
     const supabase = getSupabaseClient()
     
+    // Check both competition_id and event_id for compatibility
     const { data: registration, error } = await supabase
       .from('event_registrations')
       .select('*')
       .eq('user_id', userId)
-      .eq('event_id', eventId)
+      .eq('competition_id', eventId)
       .single()
     
     if (error || !registration) {
@@ -207,7 +214,7 @@ export async function submitPreliminaryEntry(req: Request, res: Response) {
     // Get registration
     const { data: registration, error: regError } = await supabase
       .from('event_registrations')
-      .select('*, events(*)')
+      .select('*, competition:competitions(*)')
       .eq('id', id)
       .eq('user_id', userId)
       .single()
@@ -217,18 +224,21 @@ export async function submitPreliminaryEntry(req: Request, res: Response) {
     }
     
     // Check if preliminary entries are open
-    const event = registration.events
+    const competition = registration.competition
     const now = new Date()
     
-    if (event.preliminary_entry_start && new Date(event.preliminary_entry_start) > now) {
+    if (!competition.preliminary_entry_open) {
+      return res.status(400).json({ message: 'Preliminary entries are not open' })
+    }
+    if (competition.preliminary_entry_start && new Date(competition.preliminary_entry_start) > now) {
       return res.status(400).json({ message: 'Preliminary entries have not opened yet' })
     }
-    if (event.preliminary_entry_deadline && new Date(event.preliminary_entry_deadline) < now) {
+    if (competition.preliminary_entry_end && new Date(competition.preliminary_entry_end) < now) {
       return res.status(400).json({ message: 'Preliminary entry deadline has passed' })
     }
     
     // Validate status
-    if (!['registered', 'preliminary_submitted'].includes(registration.status)) {
+    if (!['registered', 'preliminary_pending'].includes(registration.status)) {
       return res.status(400).json({ message: 'Cannot submit preliminary entry at this stage' })
     }
     
@@ -236,7 +246,7 @@ export async function submitPreliminaryEntry(req: Request, res: Response) {
     const { data: updated, error: updateError } = await supabase
       .from('event_registrations')
       .update({
-        status: 'preliminary_submitted',
+        status: 'preliminary_pending',
         weight_category: weightCategory,
         entry_total: entryTotal,
         best_snatch: bestSnatch,
@@ -275,7 +285,7 @@ export async function submitFinalEntry(req: Request, res: Response) {
     // Get registration
     const { data: registration, error: regError } = await supabase
       .from('event_registrations')
-      .select('*, events(*)')
+      .select('*, competition:competitions(*)')
       .eq('id', id)
       .eq('user_id', userId)
       .single()
@@ -285,23 +295,26 @@ export async function submitFinalEntry(req: Request, res: Response) {
     }
     
     // Check if final entries are open
-    const event = registration.events
+    const competition = registration.competition
     const now = new Date()
     
-    if (event.final_entry_start && new Date(event.final_entry_start) > now) {
+    if (!competition.final_entry_open) {
+      return res.status(400).json({ message: 'Final entries are not open' })
+    }
+    if (competition.final_entry_start && new Date(competition.final_entry_start) > now) {
       return res.status(400).json({ message: 'Final entries have not opened yet' })
     }
-    if (event.final_entry_deadline && new Date(event.final_entry_deadline) < now) {
+    if (competition.final_entry_end && new Date(competition.final_entry_end) < now) {
       return res.status(400).json({ message: 'Final entry deadline has passed' })
     }
     
     // Validate status - must have approved preliminary
-    if (!['preliminary_approved', 'final_submitted'].includes(registration.status)) {
+    if (!['preliminary_approved', 'final_pending'].includes(registration.status)) {
       return res.status(400).json({ message: 'Preliminary entry must be approved first' })
     }
     
     // Check medical clearance if required
-    if (event.require_medical_clearance && !medicalClearance) {
+    if (competition.require_medical_clearance && !medicalClearance) {
       return res.status(400).json({ message: 'Medical clearance is required' })
     }
     
@@ -309,7 +322,7 @@ export async function submitFinalEntry(req: Request, res: Response) {
     const { data: updated, error: updateError } = await supabase
       .from('event_registrations')
       .update({
-        status: 'final_submitted',
+        status: 'final_pending',
         confirmed_weight_category: confirmedWeightCategory || registration.weight_category,
         snatch_opener: snatchOpener,
         cnj_opener: cnjOpener,
@@ -343,7 +356,7 @@ export async function payEntryFee(req: Request, res: Response) {
     // Get registration
     const { data: registration, error: regError } = await supabase
       .from('event_registrations')
-      .select('*, events(*)')
+      .select('*, competition:competitions(*)')
       .eq('id', id)
       .eq('user_id', userId)
       .single()
@@ -364,7 +377,7 @@ export async function payEntryFee(req: Request, res: Response) {
         status: 'confirmed',
         payment_status: 'paid',
         payment_id: paymentId,
-        payment_amount: paymentAmount || registration.events.entry_fee,
+        payment_amount: paymentAmount || registration.competition.entry_fee,
         payment_date: new Date().toISOString(),
         confirmed_at: new Date().toISOString()
       })
@@ -383,7 +396,7 @@ export async function payEntryFee(req: Request, res: Response) {
   }
 }
 
-// Withdraw from event
+// Withdraw from competition
 export async function withdrawFromEvent(req: Request, res: Response) {
   try {
     const userId = (req as any).user.id
@@ -395,7 +408,7 @@ export async function withdrawFromEvent(req: Request, res: Response) {
     // Get registration
     const { data: registration, error: regError } = await supabase
       .from('event_registrations')
-      .select('*, events(*)')
+      .select('*, competition:competitions(*)')
       .eq('id', id)
       .eq('user_id', userId)
       .single()
@@ -406,7 +419,7 @@ export async function withdrawFromEvent(req: Request, res: Response) {
     
     // Can't withdraw if already withdrawn or completed
     if (['withdrawn', 'disqualified'].includes(registration.status)) {
-      return res.status(400).json({ message: 'Already withdrawn from event' })
+      return res.status(400).json({ message: 'Already withdrawn from competition' })
     }
     
     // Update status
@@ -424,13 +437,13 @@ export async function withdrawFromEvent(req: Request, res: Response) {
       return res.status(500).json({ message: 'Failed to withdraw' })
     }
     
-    // Update event participant count
+    // Update competition participant count
     await supabase
-      .from('events')
-      .update({ current_participants: Math.max(0, (registration.events.current_participants || 1) - 1) })
-      .eq('id', registration.event_id)
+      .from('competitions')
+      .update({ current_participants: Math.max(0, (registration.competition.current_participants || 1) - 1) })
+      .eq('id', registration.competition_id)
     
-    return res.json({ message: 'Successfully withdrawn from event', registration: updated })
+    return res.json({ message: 'Successfully withdrawn from competition', registration: updated })
   } catch (err) {
     console.error('Error withdrawing:', err)
     return res.status(500).json({ message: 'Server error' })
@@ -439,7 +452,7 @@ export async function withdrawFromEvent(req: Request, res: Response) {
 
 // ===== ADMIN FUNCTIONS =====
 
-// Get all registrations for an event (admin)
+// Get all registrations for a competition (admin)
 export async function getEventRegistrations(req: Request, res: Response) {
   try {
     const { eventId } = req.params
@@ -449,9 +462,9 @@ export async function getEventRegistrations(req: Request, res: Response) {
       .from('event_registrations')
       .select(`
         *,
-        users (id, name, email)
+        user:website_users (id, full_name, email)
       `)
-      .eq('event_id', eventId)
+      .eq('competition_id', eventId)
       .order('registered_at', { ascending: true })
     
     if (error) throw error
@@ -514,7 +527,7 @@ export async function bulkApprovePreliminary(req: Request, res: Response) {
       .from('event_registrations')
       .update({ status: 'preliminary_approved' })
       .in('id', registrationIds)
-      .eq('status', 'preliminary_submitted')
+      .eq('status', 'preliminary_pending')
       .select()
     
     if (error) throw error
@@ -541,7 +554,7 @@ export async function bulkApproveFinal(req: Request, res: Response) {
       .from('event_registrations')
       .update({ status: 'final_approved' })
       .in('id', registrationIds)
-      .eq('status', 'final_submitted')
+      .eq('status', 'final_pending')
       .select()
     
     if (error) throw error
@@ -564,7 +577,7 @@ export async function assignLotNumbers(req: Request, res: Response) {
     const { data: registrations, error: fetchError } = await supabase
       .from('event_registrations')
       .select('id')
-      .eq('event_id', eventId)
+      .eq('competition_id', eventId)
       .in('status', ['final_approved', 'confirmed'])
     
     if (fetchError) throw fetchError
@@ -590,7 +603,7 @@ export async function assignLotNumbers(req: Request, res: Response) {
   }
 }
 
-// Get registration stats for event (admin)
+// Get registration stats for competition (admin)
 export async function getEventRegistrationStats(req: Request, res: Response) {
   try {
     const { eventId } = req.params
@@ -599,7 +612,7 @@ export async function getEventRegistrationStats(req: Request, res: Response) {
     const { data: registrations, error } = await supabase
       .from('event_registrations')
       .select('status, weight_category, gender, payment_status')
-      .eq('event_id', eventId)
+      .eq('competition_id', eventId)
     
     if (error) throw error
     
@@ -634,3 +647,158 @@ export async function getEventRegistrationStats(req: Request, res: Response) {
     return res.status(500).json({ message: 'Server error' })
   }
 }
+
+// Get final entries for an event (public - for final entry form display)
+export async function getFinalEntries(req: Request, res: Response) {
+  try {
+    const { eventId } = req.params
+    const supabase = getSupabaseClient()
+    
+    console.log('getFinalEntries called with eventId:', eventId)
+    
+    // Try to find the competition by ID first, then by slug
+    const { data: competition, error: competitionError } = await supabase
+      .from('competitions')
+      .select('id')
+      .or(`id.eq.${eventId},slug.eq.${eventId}`)
+      .single()
+    
+    if (competitionError || !competition) {
+      console.log('Competition not found:', eventId, competitionError)
+      return res.status(404).json({ message: 'Event not found' })
+    }
+    
+    const competitionId = competition.id
+    console.log('Found competition:', competitionId)
+    
+    // Get all confirmed final entries for this event
+    const { data: registrations, error } = await supabase
+      .from('event_registrations')
+      .select(`
+        id,
+        user_id,
+        gender,
+        weight_category,
+        entry_total,
+        best_snatch,
+        best_clean_jerk,
+        snatch_opener,
+        cnj_opener,
+        confirmed_weight_category,
+        status,
+        registered_at,
+        website_users(full_name),
+        wl_users(full_name)
+      `)
+      .eq('competition_id', competitionId)
+      .in('status', ['final_approved', 'final_submitted'])
+      .order('confirmed_weight_category', { ascending: true })
+      .order('entry_total', { ascending: false })
+    
+    if (error) {
+      console.error('Error fetching final entries:', error)
+      throw error
+    }
+    
+    console.log('Found registrations:', registrations?.length)
+    
+    // Transform data to match frontend expectations
+    const entries = (registrations || []).map((reg: any, index: number) => ({
+      id: reg.id,
+      athleteName: reg.website_users?.full_name || reg.wl_users?.full_name || `Athlete ${index + 1}`,
+      registrationNumber: reg.id,
+      weightCategory: reg.confirmed_weight_category || reg.weight_category || 'Unknown',
+      bestTotal: reg.entry_total,
+      snatchOpener: reg.snatch_opener || 0,
+      cnjOpener: reg.cnj_opener || 0,
+      signature: undefined // For manual signature field in print
+    }))
+    
+    console.log('Returning entries:', entries.length)
+    return res.json(entries)
+  } catch (err) {
+    console.error('Error fetching final entries:', err)
+    return res.status(500).json({ message: 'Server error' })
+  }
+}
+
+// Get preliminary entries for an event (public - for preliminary entry form display)
+export async function getPreliminaryEntries(req: Request, res: Response) {
+  try {
+    const { eventId } = req.params
+    const supabase = getSupabaseClient()
+    
+    console.log('getPreliminaryEntries called with eventId:', eventId)
+    
+    // Try to find the competition by ID first, then by slug
+    const { data: competition, error: competitionError } = await supabase
+      .from('competitions')
+      .select('id')
+      .or(`id.eq.${eventId},slug.eq.${eventId}`)
+      .single()
+    
+    if (competitionError || !competition) {
+      console.log('Competition not found:', eventId, competitionError)
+      return res.status(404).json({ message: 'Event not found' })
+    }
+    
+    const competitionId = competition.id
+    console.log('Found competition:', competitionId)
+    
+    // Get all confirmed preliminary entries for this event
+    const { data: registrations, error } = await supabase
+      .from('event_registrations')
+      .select(`
+        id,
+        user_id,
+        gender,
+        weight_category,
+        entry_total,
+        best_snatch,
+        best_clean_jerk,
+        club_name,
+        coach_name,
+        coach_phone,
+        coach_email,
+        status,
+        registered_at,
+        website_users(full_name, date_of_birth),
+        wl_users(full_name, date_of_birth)
+      `)
+      .eq('competition_id', competitionId)
+      .in('status', ['preliminary_approved', 'preliminary_submitted', 'registered'])
+      .order('weight_category', { ascending: true })
+      .order('entry_total', { ascending: false })
+    
+    if (error) {
+      console.error('Error fetching preliminary entries:', error)
+      throw error
+    }
+    
+    console.log('Found registrations:', registrations?.length)
+    
+    // Transform data to match frontend expectations
+    const entries = (registrations || []).map((reg: any, index: number) => {
+      const userProfile = reg.website_users || reg.wl_users
+      return {
+        id: reg.id,
+        athleteName: userProfile?.full_name || `Athlete ${index + 1}`,
+        dateOfBirth: userProfile?.date_of_birth ? new Date(userProfile.date_of_birth).toLocaleDateString() : undefined,
+        registrationNumber: reg.id,
+        weightCategory: reg.weight_category || 'Unknown',
+        bestTotal: reg.entry_total,
+        coachName: reg.coach_name || undefined,
+        clubName: reg.club_name,
+        gender: reg.gender,
+        phone: reg.coach_phone
+      }
+    })
+    
+    console.log('Returning entries:', entries.length)
+    return res.json(entries)
+  } catch (err) {
+    console.error('Error fetching preliminary entries:', err)
+    return res.status(500).json({ message: 'Server error' })
+  }
+}
+

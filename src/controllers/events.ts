@@ -1,14 +1,14 @@
 import { Request, Response } from 'express'
 import { getSupabaseClient } from '../utils/db'
 
-// List all events (with filters)
+// List all competitions/events (with filters)
 export async function listEvents(req: Request, res: Response) {
   try {
     const { type, featured, upcoming } = req.query
     
     const supabase = getSupabaseClient()
     let query = supabase
-      .from('events')
+      .from('competitions')
       .select('*')
       .eq('is_published', true)
     
@@ -21,62 +21,112 @@ export async function listEvents(req: Request, res: Response) {
     }
     
     if (upcoming === 'true') {
-      query = query.gte('start_date', new Date().toISOString())
+      query = query.gte('date', new Date().toISOString().split('T')[0])
     }
     
-    const { data: events, error } = await query.order('start_date', { ascending: true })
+    const { data: events, error } = await query.order('date', { ascending: true })
     
     if (error) throw error
-    return res.json(events || [])
+    
+    // Transform to match frontend expected structure
+    const transformed = (events || []).map(comp => ({
+      ...comp,
+      // Map competition fields to event-like structure for backwards compatibility
+      start_date: comp.date,
+      end_date: comp.end_date || comp.date,
+      title: comp.name,
+      slug: comp.slug || `competition-${comp.id}`,
+      registration_start_date: comp.registration_start,
+      registration_end_date: comp.registration_end,
+      is_registration_open: comp.registration_open
+    }))
+    
+    return res.json(transformed)
   } catch (err) {
     console.error(err)
     return res.status(500).json({ message: 'Server error' })
   }
 }
 
-// Get single event by slug
+// Get single competition/event by slug
 export async function getEvent(req: Request, res: Response) {
   try {
     const supabase = getSupabaseClient()
-    const { data: event, error } = await supabase
-      .from('events')
-      .select('*')
-      .eq('slug', req.params.slug)
-      .single()
+    
+    // Try to find by slug first, then by id
+    let query = supabase.from('competitions').select('*')
+    
+    // Check if param looks like a UUID
+    const param = req.params.slug
+    const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(param)
+    
+    if (isUUID) {
+      query = query.eq('id', param)
+    } else {
+      query = query.eq('slug', param)
+    }
+    
+    const { data: event, error } = await query.single()
     
     if (error || !event) return res.status(404).json({ message: 'Event not found' })
-    return res.json(event)
+    
+    // Transform to match frontend expected structure
+    const transformed = {
+      ...event,
+      start_date: event.date,
+      end_date: event.end_date || event.date,
+      title: event.name,
+      slug: event.slug || `competition-${event.id}`,
+      registration_start_date: event.registration_start,
+      registration_end_date: event.registration_end,
+      is_registration_open: event.registration_open
+    }
+    
+    return res.json(transformed)
   } catch (err) {
     console.error(err)
     return res.status(500).json({ message: 'Server error' })
   }
 }
 
-// Create event (admin only)
+// Create competition/event (admin only) - Note: Competitions should be created via WL-System
+// This is kept for backwards compatibility but maps to competitions table
 export async function createEvent(req: Request, res: Response) {
   try {
     const eventData = req.body
     
     // Auto-generate slug if not provided
-    if (!eventData.slug && eventData.title) {
-      eventData.slug = eventData.title
+    let slug = eventData.slug
+    if (!slug && (eventData.title || eventData.name)) {
+      slug = (eventData.title || eventData.name)
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/(^-|-$)/g, '')
     }
     
-    // Convert camelCase to snake_case
-    const dbEventData: any = {
-      title: eventData.title,
-      slug: eventData.slug,
+    // Convert to competitions table format
+    const dbCompData: any = {
+      name: eventData.title || eventData.name,
+      slug: slug,
       description: eventData.description,
       event_type: eventData.eventType || 'meet',
       location: eventData.location,
       venue: eventData.venue,
-      start_date: eventData.startDate,
+      date: eventData.startDate || eventData.date,
       end_date: eventData.endDate,
-      registration_deadline: eventData.registrationDeadline,
-      registration_link: eventData.registrationLink,
+      registration_start: eventData.registrationStartDate,
+      registration_end: eventData.registrationEndDate || eventData.registrationDeadline,
+      registration_open: eventData.registrationOpen !== undefined ? eventData.registrationOpen : true,
+      preliminary_entry_start: eventData.preliminaryEntryStart,
+      preliminary_entry_end: eventData.preliminaryEntryDeadline || eventData.preliminaryEntryEnd,
+      preliminary_entry_open: false,
+      final_entry_start: eventData.finalEntryStart,
+      final_entry_end: eventData.finalEntryDeadline || eventData.finalEntryEnd,
+      final_entry_open: false,
+      status: eventData.eventStatus || 'upcoming',
+      weight_categories: eventData.weightCategories,
+      require_qualifying_total: eventData.requireQualifyingTotal || false,
+      require_medical_clearance: eventData.requireMedicalClearance || false,
       cover_image: eventData.coverImage,
       organizer: eventData.organizer,
       contact_email: eventData.contactEmail,
@@ -86,44 +136,70 @@ export async function createEvent(req: Request, res: Response) {
       max_participants: eventData.maxParticipants,
       current_participants: eventData.currentParticipants || 0,
       entry_fee: eventData.entryFee,
-      categories: eventData.categories,
-      rules: eventData.rules,
-      schedule: eventData.schedule,
     }
     
     const supabase = getSupabaseClient()
-    const { data: event, error } = await supabase
-      .from('events')
-      .insert([dbEventData])
+    const { data: competition, error } = await supabase
+      .from('competitions')
+      .insert([dbCompData])
       .select()
       .single()
     
     if (error) {
       if (error.code === '23505') { // Unique constraint violation
-        return res.status(409).json({ message: 'Event with this slug already exists' })
+        return res.status(409).json({ message: 'Competition with this slug already exists' })
       }
       throw error
     }
     
-    return res.status(201).json(event)
+    // Transform response for backwards compatibility
+    const transformed = {
+      ...competition,
+      title: competition.name,
+      start_date: competition.date,
+      registration_start_date: competition.registration_start,
+      registration_end_date: competition.registration_end
+    }
+    
+    return res.status(201).json(transformed)
   } catch (err: any) {
     console.error(err)
     return res.status(500).json({ message: 'Server error' })
   }
 }
 
-// Update event (admin only)
+// Update competition/event (admin only)
 export async function updateEvent(req: Request, res: Response) {
   try {
     const updates = req.body
     
-    // Convert camelCase to snake_case for database columns
+    // Convert to competitions table format
     const dbUpdates: any = {}
+    
+    // Map event fields to competition fields
+    if (updates.title) dbUpdates.name = updates.title
+    if (updates.name) dbUpdates.name = updates.name
     if (updates.eventType) dbUpdates.event_type = updates.eventType
-    if (updates.startDate) dbUpdates.start_date = updates.startDate
+    if (updates.startDate) dbUpdates.date = updates.startDate
+    if (updates.date) dbUpdates.date = updates.date
     if (updates.endDate) dbUpdates.end_date = updates.endDate
-    if (updates.registrationDeadline) dbUpdates.registration_deadline = updates.registrationDeadline
-    if (updates.registrationLink) dbUpdates.registration_link = updates.registrationLink
+    if (updates.registrationStartDate) dbUpdates.registration_start = updates.registrationStartDate
+    if (updates.registrationEndDate) dbUpdates.registration_end = updates.registrationEndDate
+    if (updates.registrationDeadline) dbUpdates.registration_end = updates.registrationDeadline
+    if (updates.registrationOpen !== undefined) dbUpdates.registration_open = updates.registrationOpen
+    if (updates.preliminaryEntryStart) dbUpdates.preliminary_entry_start = updates.preliminaryEntryStart
+    if (updates.preliminaryEntryDeadline) dbUpdates.preliminary_entry_end = updates.preliminaryEntryDeadline
+    if (updates.preliminaryEntryEnd) dbUpdates.preliminary_entry_end = updates.preliminaryEntryEnd
+    if (updates.preliminaryEntryOpen !== undefined) dbUpdates.preliminary_entry_open = updates.preliminaryEntryOpen
+    if (updates.finalEntryStart) dbUpdates.final_entry_start = updates.finalEntryStart
+    if (updates.finalEntryDeadline) dbUpdates.final_entry_end = updates.finalEntryDeadline
+    if (updates.finalEntryEnd) dbUpdates.final_entry_end = updates.finalEntryEnd
+    if (updates.finalEntryOpen !== undefined) dbUpdates.final_entry_open = updates.finalEntryOpen
+    if (updates.eventStatus) dbUpdates.status = updates.eventStatus
+    if (updates.status) dbUpdates.status = updates.status
+    if (updates.weightCategories) dbUpdates.weight_categories = updates.weightCategories
+    if (updates.requireQualifyingTotal !== undefined) dbUpdates.require_qualifying_total = updates.requireQualifyingTotal
+    if (updates.requireMedicalClearance !== undefined) dbUpdates.require_medical_clearance = updates.requireMedicalClearance
     if (updates.coverImage) dbUpdates.cover_image = updates.coverImage
     if (updates.contactEmail) dbUpdates.contact_email = updates.contactEmail
     if (updates.contactPhone) dbUpdates.contact_phone = updates.contactPhone
@@ -133,8 +209,8 @@ export async function updateEvent(req: Request, res: Response) {
     if (updates.currentParticipants !== undefined) dbUpdates.current_participants = updates.currentParticipants
     if (updates.entryFee) dbUpdates.entry_fee = updates.entryFee
     
-    // Copy over other fields
-    const otherFields = ['title', 'slug', 'description', 'location', 'venue', 'organizer', 'categories', 'rules', 'schedule']
+    // Copy over other common fields
+    const otherFields = ['slug', 'description', 'location', 'venue', 'organizer']
     otherFields.forEach(field => {
       if (updates[field] !== undefined) {
         dbUpdates[field] = updates[field]
@@ -142,73 +218,89 @@ export async function updateEvent(req: Request, res: Response) {
     })
     
     const supabase = getSupabaseClient()
-    const { data: event, error } = await supabase
-      .from('events')
+    const { data: competition, error } = await supabase
+      .from('competitions')
       .update(dbUpdates)
       .eq('id', req.params.id)
       .select()
       .single()
     
-    if (error || !event) return res.status(404).json({ message: 'Event not found' })
-    return res.json(event)
+    if (error || !competition) return res.status(404).json({ message: 'Competition not found' })
+    
+    // Transform response
+    const transformed = {
+      ...competition,
+      title: competition.name,
+      start_date: competition.date,
+      registration_start_date: competition.registration_start,
+      registration_end_date: competition.registration_end
+    }
+    
+    return res.json(transformed)
   } catch (err) {
     console.error(err)
     return res.status(500).json({ message: 'Server error' })
   }
 }
 
-// Delete event (admin only)
+// Delete competition/event (admin only)
 export async function deleteEvent(req: Request, res: Response) {
   try {
     const supabase = getSupabaseClient()
-    const { data: event, error } = await supabase
-      .from('events')
+    const { data: competition, error } = await supabase
+      .from('competitions')
       .delete()
       .eq('id', req.params.id)
       .select()
       .single()
     
-    if (error || !event) return res.status(404).json({ message: 'Event not found' })
-    return res.json({ message: 'Event deleted successfully' })
+    if (error || !competition) return res.status(404).json({ message: 'Competition not found' })
+    return res.json({ message: 'Competition deleted successfully' })
   } catch (err) {
     console.error(err)
     return res.status(500).json({ message: 'Server error' })
   }
 }
 
-// Register for event (authenticated users)
+// Register for competition (authenticated users) - Redirect to event registrations controller
 export async function registerForEvent(req: Request, res: Response) {
   try {
     const supabase = getSupabaseClient()
-    const { data: event, error } = await supabase
-      .from('events')
+    const { data: competition, error } = await supabase
+      .from('competitions')
       .select('*')
       .eq('id', req.params.id)
       .single()
     
-    if (error || !event) return res.status(404).json({ message: 'Event not found' })
+    if (error || !competition) return res.status(404).json({ message: 'Competition not found' })
     
-    // Check if registration is still open
-    if (event.registration_deadline && new Date() > new Date(event.registration_deadline)) {
+    // Check if registration is open
+    if (!competition.registration_open) {
+      return res.status(400).json({ message: 'Registration is not open for this competition' })
+    }
+    
+    // Check registration dates
+    const now = new Date()
+    if (competition.registration_end && new Date(competition.registration_end) < now) {
       return res.status(400).json({ message: 'Registration deadline has passed' })
     }
     
-    // Check if event is full
-    if (event.max_participants && event.current_participants >= event.max_participants) {
-      return res.status(400).json({ message: 'Event is full' })
+    // Check if competition is full
+    if (competition.max_participants && competition.current_participants >= competition.max_participants) {
+      return res.status(400).json({ message: 'Competition is full' })
     }
     
     // Increment participant count
-    const { data: updatedEvent, error: updateError } = await supabase
-      .from('events')
-      .update({ current_participants: (event.current_participants || 0) + 1 })
+    const { data: updated, error: updateError } = await supabase
+      .from('competitions')
+      .update({ current_participants: (competition.current_participants || 0) + 1 })
       .eq('id', req.params.id)
       .select()
       .single()
     
     if (updateError) throw updateError
     
-    return res.json({ message: 'Successfully registered for event', event: updatedEvent })
+    return res.json({ message: 'Successfully registered for competition', competition: updated })
   } catch (err) {
     console.error(err)
     return res.status(500).json({ message: 'Server error' })

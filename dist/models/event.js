@@ -50,6 +50,12 @@ const EventSchema = new mongoose_1.Schema({
     endDate: { type: Date },
     registrationDeadline: { type: Date },
     registrationLink: { type: String },
+    registrationStartDate: { type: Date },
+    registrationEndDate: { type: Date },
+    preliminaryEntryStart: { type: Date },
+    preliminaryEntryDeadline: { type: Date },
+    finalEntryStart: { type: Date },
+    finalEntryDeadline: { type: Date },
     coverImage: { type: String },
     organizer: { type: String },
     contactEmail: { type: String },
@@ -62,5 +68,13 @@ const EventSchema = new mongoose_1.Schema({
     categories: [{ type: String }],
     rules: { type: String },
     schedule: { type: String },
+    eventStatus: {
+        type: String,
+        enum: ['registration', 'preliminary_entries', 'final_entries', 'competition', 'completed', 'cancelled'],
+        default: 'registration'
+    },
+    weightCategories: [{ type: String }],
+    requireQualifyingTotal: { type: Boolean, default: false },
+    requireMedicalClearance: { type: Boolean, default: false },
 }, { timestamps: true });
 exports.Event = mongoose_1.default.models.Event || mongoose_1.default.model('Event', EventSchema);

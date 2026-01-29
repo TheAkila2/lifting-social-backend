@@ -1,9 +1,11 @@
 import express from 'express'
 import cors from 'cors'
+import { createServer } from 'http'
 import routes from './routes'
 import { PORT } from './config'
 import { testConnection } from './utils/db'
 import { startRSSCronJob } from './services/cron'
+import { initializeWebSocket } from './services/websocket'
 
 async function main() {
   try {
@@ -18,13 +20,20 @@ async function main() {
   }
 
   const app = express()
+  const httpServer = createServer(app)
+  
   app.use(cors())
   app.use(express.json())
 
   app.use(routes)
 
-  app.listen(PORT, () => {
+  // Initialize WebSocket server for live competition updates
+  initializeWebSocket(httpServer)
+  console.log('WebSocket server initialized for live competitions')
+
+  httpServer.listen(PORT, () => {
     console.log(`API listening on http://localhost:${PORT}`)
+    console.log(`WebSocket available at ws://localhost:${PORT}`)
     
     // Start RSS feed cron job (every 30 minutes)
     startRSSCronJob('*/30 * * * *')

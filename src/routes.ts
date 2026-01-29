@@ -14,6 +14,7 @@ import * as programsCtrl from './controllers/programs'
 import * as chatCtrl from './controllers/chat'
 import * as rssCtrl from './controllers/rss'
 import * as eventRegCtrl from './controllers/eventRegistrations'
+import * as wlSystemCtrl from './controllers/wlSystemSync'
 import { requireAuth, requireAdmin } from './middleware/auth'
 
 const router = Router()
@@ -21,6 +22,7 @@ const router = Router()
 // Auth
 router.post('/api/auth/signup', authCtrl.signup)
 router.post('/api/auth/login', authCtrl.login)
+router.post('/api/auth/google/callback', authCtrl.googleCallback)
 
 // Products (public reads, admin-only writes)
 router.get('/api/products', productsCtrl.listProducts)
@@ -49,6 +51,8 @@ router.get('/api/events/:slug', eventsCtrl.getEvent)
 router.post('/api/events', requireAdmin, eventsCtrl.createEvent)
 router.put('/api/events/:id', requireAdmin, eventsCtrl.updateEvent)
 router.delete('/api/events/:id', requireAdmin, eventsCtrl.deleteEvent)
+router.get('/api/events/:eventId/preliminary-entries', eventRegCtrl.getPreliminaryEntries)
+router.get('/api/events/:eventId/final-entries', eventRegCtrl.getFinalEntries)
 
 // Event Registrations (authenticated users)
 router.get('/api/registrations', requireAuth, eventRegCtrl.getMyRegistrations)
@@ -129,5 +133,19 @@ router.delete('/api/rss-feeds/:id', requireAdmin, rssCtrl.deleteRSSFeed)
 router.post('/api/rss-feeds/refresh', requireAdmin, rssCtrl.refreshAllFeeds)
 router.post('/api/rss-feeds/:id/refresh', requireAdmin, rssCtrl.refreshSingleFeed)
 router.get('/api/rss-feeds/cron/status', requireAdmin, rssCtrl.getCronStatus)
+
+// WL-System Integration (webhooks from WL-System - no auth required for incoming webhooks)
+router.post('/api/wl-system/sync/competition', wlSystemCtrl.syncCompetitionFromWLSystem)
+router.patch('/api/wl-system/sync/competition/:wlCompetitionId/status', wlSystemCtrl.updateCompetitionStatus)
+router.post('/api/wl-system/sync/results/live', wlSystemCtrl.receiveLiveResults)
+router.post('/api/wl-system/sync/results/final', wlSystemCtrl.receiveFinalResults)
+router.post('/api/wl-system/sync/live-state', wlSystemCtrl.updateLiveCompetitionState)
+
+// WL-System Integration (outgoing sync from website - admin only)
+router.post('/api/wl-system/sync/registrations', requireAdmin, wlSystemCtrl.syncRegistrationsToWLSystem)
+
+// WL-System Query Endpoints (public/authenticated)
+router.get('/api/wl-system/sync/status/:eventId', requireAuth, wlSystemCtrl.getSyncStatus)
+router.get('/api/wl-system/scoreboard/:eventId', wlSystemCtrl.getLiveScoreboard)
 
 export default router

@@ -31,7 +31,19 @@ INSERT INTO rss_feeds (name, url, description, category, active) VALUES
 ('Weightlifting House', 'https://www.weighthouseblog.com/feed/', 'Weightlifting news, interviews, and analysis', 'Weightlifting', true),
 ('Catalyst Athletics', 'https://www.catalystathletics.com/rss.xml', 'Olympic weightlifting training resources', 'Training', true),
 ('All Things Gym', 'https://www.allthingsgym.com/feed/', 'Weightlifting videos and articles', 'Weightlifting', true),
-('BarBend', 'https://barbend.com/feed/', 'Strength sports news and training', 'Strength', true)
+('BarBend', 'https://barbend.com/feed/', 'Strength sports news and training', 'Strength', true),
+('USA Weightlifting', 'https://www.teamusa.org/usa-weightlifting/features/rss', 'Official news from USA Weightlifting', 'Weightlifting', true),
+('Juggernaut Training Systems', 'https://www.jtsstrength.com/feed/', 'Strength training and sports performance', 'Training', true),
+('Starting Strength', 'https://startingstrength.com/feed', 'Barbell training and strength methodology', 'Strength', true),
+('Stronger by Science', 'https://www.strongerbyscience.com/feed/', 'Evidence-based strength training and research', 'Science', true),
+('Breaking Muscle', 'https://breakingmuscle.com/feed/', 'Fitness, nutrition, and training articles', 'Training', true),
+('The Box Magazine', 'https://theboxmag.com/feed/', 'CrossFit and functional fitness content', 'CrossFit', true),
+('Lift Big Eat Big', 'https://www.liftbigeatbig.com/feed/', 'Powerlifting and strength sports', 'Powerlifting', true),
+('Elite FTS', 'https://www.elitefts.com/feed/', 'Powerlifting equipment and training', 'Powerlifting', true),
+('T-Nation', 'https://www.t-nation.com/latest-articles/feed/', 'Bodybuilding and strength training', 'Bodybuilding', true),
+('The Barbell Spin', 'https://thebarbellspin.com/feed/', 'Functional fitness and competition news', 'CrossFit', true),
+('WOD Talk', 'https://wodtalk.com/feed/', 'CrossFit news and athlete interviews', 'CrossFit', true),
+('International Weightlifting Federation', 'https://iwf.net/feed/', 'Official news from the IWF', 'Weightlifting', true)
 ON CONFLICT (url) DO NOTHING;
 
 -- Comment on tables
