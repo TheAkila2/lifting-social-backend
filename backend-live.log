@@ -638,3 +638,314 @@ Authorization header present: true
 Token length: 280
 Token preview: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjhjM...
 ✅ Token verified successfully. User: nishanakila11@gmail.com
+[INFO] 01:52:36 Restarting: /Users/akilanishan/Documents/lifting social/lifting-social-backend/src/controllers/eventRegistrations.ts has been modified
+Connected to Supabase
+Database listeners initialized
+WebSocket server initialized for live competitions
+API listening on http://localhost:5000
+WebSocket available at ws://localhost:5000
+✅ RSS cron job started (schedule: */30 * * * *)
+   Next run will fetch updates from all active RSS feeds
+[INFO] 01:52:52 Restarting: /Users/akilanishan/Documents/lifting social/lifting-social-backend/src/controllers/eventRegistrations.ts has been modified
+Connected to Supabase
+Database listeners initialized
+WebSocket server initialized for live competitions
+API listening on http://localhost:5000
+WebSocket available at ws://localhost:5000
+✅ RSS cron job started (schedule: */30 * * * *)
+   Next run will fetch updates from all active RSS feeds
+[INFO] 01:52:59 Restarting: /Users/akilanishan/Documents/lifting social/lifting-social-backend/src/controllers/eventRegistrations.ts has been modified
+Connected to Supabase
+Database listeners initialized
+WebSocket server initialized for live competitions
+API listening on http://localhost:5000
+WebSocket available at ws://localhost:5000
+✅ RSS cron job started (schedule: */30 * * * *)
+   Next run will fetch updates from all active RSS feeds
+🔐 Auth middleware - checking request...
+Authorization header present: true
+Token length: 280
+Token preview: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjhjM...
+✅ Token verified successfully. User: nishanakila11@gmail.com
+[INFO] 01:53:29 Restarting: /Users/akilanishan/Documents/lifting social/lifting-social-backend/src/routes.ts has been modified
+Connected to Supabase
+Database listeners initialized
+WebSocket server initialized for live competitions
+API listening on http://localhost:5000
+WebSocket available at ws://localhost:5000
+✅ RSS cron job started (schedule: */30 * * * *)
+   Next run will fetch updates from all active RSS feeds
+[INFO] 01:53:31 Restarting: /Users/akilanishan/Documents/lifting social/lifting-social-backend/src/routes.ts has been modified
+Connected to Supabase
+Database listeners initialized
+WebSocket server initialized for live competitions
+API listening on http://localhost:5000
+WebSocket available at ws://localhost:5000
+✅ RSS cron job started (schedule: */30 * * * *)
+   Next run will fetch updates from all active RSS feeds
+🔐 Auth middleware - checking request...
+Authorization header present: true
+Token length: 280
+Token preview: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjhjM...
+✅ Token verified successfully. User: nishanakila11@gmail.com
+🔐 Auth middleware - checking request...
+Authorization header present: true
+Token length: 280
+Token preview: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjhjM...
+✅ Token verified successfully. User: nishanakila11@gmail.com
+🔐 Auth middleware - checking request...
+Authorization header present: true
+Token length: 280
+Token preview: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjhjM...
+✅ Token verified successfully. User: nishanakila11@gmail.com
+📖 Fetching preliminary athletes for registration: aef4c902-2485-4821-aa81-6592c26b210f
+✅ Found 1 athletes
+🔐 Auth middleware - checking request...
+Authorization header present: true
+Token length: 280
+Token preview: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjhjM...
+✅ Token verified successfully. User: nishanakila11@gmail.com
+📖 Fetching preliminary athletes for registration: aef4c902-2485-4821-aa81-6592c26b210f
+✅ Found 1 athletes
+🔐 Auth middleware - checking request...
+Authorization header present: true
+Token length: 280
+Token preview: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjhjM...
+✅ Token verified successfully. User: nishanakila11@gmail.com
+📝 Final entry submission for registration: aef4c902-2485-4821-aa81-6592c26b210f
+📝 Received athletes: [
+  {
+    competitor_number: 1,
+    name: 'z',
+    weight_category: '60',
+    snatch_opener: 100,
+    cnj_opener: 130,
+    bodyweight: 56
+  }
+]
+📝 Updating 1 athletes with opening attempts
+Error updating athlete: {
+  code: 'PGRST204',
+  details: null,
+  hint: null,
+  message: "Could not find the 'bodyweight' column of 'preliminary_entry_athletes' in the schema cache"
+}
+🔐 Auth middleware - checking request...
+Authorization header present: true
+Token length: 280
+Token preview: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjhjM...
+✅ Token verified successfully. User: nishanakila11@gmail.com
+
+🔄 RSS Cron Job Started: 2026-02-02T20:30:00.036Z
+
+📡 Fetching 14 RSS feeds...
+
+Fetching: Weightlifting House (https://www.weighthouseblog.com/feed/)
+Error fetching RSS feed https://www.weighthouseblog.com/feed/: Error: getaddrinfo ENOTFOUND www.weighthouseblog.com
+    at GetAddrInfoReqWrap.onlookupall [as oncomplete] (node:dns:121:26) {
+  errno: -3008,
+  code: 'ENOTFOUND',
+  syscall: 'getaddrinfo',
+  hostname: 'www.weighthouseblog.com'
+}
+Error processing Weightlifting House: getaddrinfo ENOTFOUND www.weighthouseblog.com
+Fetching: Catalyst Athletics (https://www.catalystathletics.com/rss.xml)
+Error fetching RSS feed https://www.catalystathletics.com/rss.xml: Error: Status code 404
+    at ClientRequest.<anonymous> (/Users/akilanishan/Documents/lifting social/lifting-social-backend/node_modules/rss-parser/lib/parser.js:88:25)
+    at Object.onceWrapper (node:events:623:26)
+    at ClientRequest.emit (node:events:508:28)
+    at HTTPParser.parserOnIncomingClient [as onIncoming] (node:_http_client:780:27)
+    at HTTPParser.parserOnHeadersComplete (node:_http_common:123:17)
+    at TLSSocket.socketOnData (node:_http_client:615:22)
+    at TLSSocket.emit (node:events:508:28)
+    at addChunk (node:internal/streams/readable:559:12)
+    at readableAddChunkPushByteMode (node:internal/streams/readable:510:3)
+    at TLSSocket.Readable.push (node:internal/streams/readable:390:5)
+Error processing Catalyst Athletics: Status code 404
+Fetching: USA Weightlifting (https://www.teamusa.org/usa-weightlifting/features/rss)
+Error fetching RSS feed https://www.teamusa.org/usa-weightlifting/features/rss: Error: Unquoted attribute value
+Line: 2
+Column: 48
+Char: p
+    at error (/Users/akilanishan/Documents/lifting social/lifting-social-backend/node_modules/sax/lib/sax.js:702:10)
+    at SAXParser.write (/Users/akilanishan/Documents/lifting social/lifting-social-backend/node_modules/sax/lib/sax.js:1490:15)
+    at Parser.exports.Parser.Parser.parseString (/Users/akilanishan/Documents/lifting social/lifting-social-backend/node_modules/xml2js/lib/parser.js:327:31)
+    at Parser.parseString (/Users/akilanishan/Documents/lifting social/lifting-social-backend/node_modules/xml2js/lib/parser.js:5:59)
+    at /Users/akilanishan/Documents/lifting social/lifting-social-backend/node_modules/rss-parser/lib/parser.js:33:22
+    at new Promise (<anonymous>)
+    at Parser.parseString (/Users/akilanishan/Documents/lifting social/lifting-social-backend/node_modules/rss-parser/lib/parser.js:32:16)
+    at IncomingMessage.<anonymous> (/Users/akilanishan/Documents/lifting social/lifting-social-backend/node_modules/rss-parser/lib/parser.js:96:23)
+    at IncomingMessage.emit (node:events:520:35)
+    at endReadableNT (node:internal/streams/readable:1701:12)
+Error processing USA Weightlifting: Unquoted attribute value
+Line: 2
+Column: 48
+Char: p
+Fetching: Starting Strength (https://startingstrength.com/feed)
+Error fetching RSS feed https://startingstrength.com/feed: Error: Status code 404
+    at ClientRequest.<anonymous> (/Users/akilanishan/Documents/lifting social/lifting-social-backend/node_modules/rss-parser/lib/parser.js:88:25)
+    at Object.onceWrapper (node:events:623:26)
+    at ClientRequest.emit (node:events:508:28)
+    at HTTPParser.parserOnIncomingClient [as onIncoming] (node:_http_client:780:27)
+    at HTTPParser.parserOnHeadersComplete (node:_http_common:123:17)
+    at TLSSocket.socketOnData (node:_http_client:615:22)
+    at TLSSocket.emit (node:events:508:28)
+    at addChunk (node:internal/streams/readable:559:12)
+    at readableAddChunkPushByteMode (node:internal/streams/readable:510:3)
+    at TLSSocket.Readable.push (node:internal/streams/readable:390:5)
+Error processing Starting Strength: Status code 404
+Fetching: Elite FTS (https://www.elitefts.com/feed/)
+Error fetching RSS feed https://www.elitefts.com/feed/: Error: Status code 404
+    at ClientRequest.<anonymous> (/Users/akilanishan/Documents/lifting social/lifting-social-backend/node_modules/rss-parser/lib/parser.js:88:25)
+    at Object.onceWrapper (node:events:623:26)
+    at ClientRequest.emit (node:events:508:28)
+    at HTTPParser.parserOnIncomingClient [as onIncoming] (node:_http_client:780:27)
+    at HTTPParser.parserOnHeadersComplete (node:_http_common:123:17)
+    at TLSSocket.socketOnData (node:_http_client:615:22)
+    at TLSSocket.emit (node:events:508:28)
+    at addChunk (node:internal/streams/readable:559:12)
+    at readableAddChunkPushByteMode (node:internal/streams/readable:510:3)
+    at TLSSocket.Readable.push (node:internal/streams/readable:390:5)
+Error processing Elite FTS: Status code 404
+Fetching: T-Nation (https://www.t-nation.com/latest-articles/feed/)
+Error fetching RSS feed https://www.t-nation.com/latest-articles/feed/: Error: Status code 404
+    at ClientRequest.<anonymous> (/Users/akilanishan/Documents/lifting social/lifting-social-backend/node_modules/rss-parser/lib/parser.js:88:25)
+    at Object.onceWrapper (node:events:623:26)
+    at ClientRequest.emit (node:events:508:28)
+    at HTTPParser.parserOnIncomingClient [as onIncoming] (node:_http_client:780:27)
+    at HTTPParser.parserOnHeadersComplete (node:_http_common:123:17)
+    at TLSSocket.socketOnData (node:_http_client:615:22)
+    at TLSSocket.emit (node:events:508:28)
+    at addChunk (node:internal/streams/readable:559:12)
+    at readableAddChunkPushByteMode (node:internal/streams/readable:510:3)
+    at TLSSocket.Readable.push (node:internal/streams/readable:390:5)
+Error processing T-Nation: Status code 404
+Fetching: All Things Gym (https://www.allthingsgym.com/feed/)
+Found 10 posts from All Things Gym
+Skipping duplicate: Train 3 Times a Week and Win Olympic Gold feat. Olivia Reeves?
+Skipping duplicate: Arley Mendez Heavy Snatch Session 2023 WWC
+Skipping duplicate: Li Dayin 200kg Clean & Jerk Session at 2023 Weightlifting World Championships
+Skipping duplicate: Lee Sang-Yeon (67kg) 245kg x2 Squat
+Skipping duplicate: Tian Tao 260kg Squats 2023 World Championships Training Hall
+Skipping duplicate: Lasha Talakhadze 215kg Snatch Session (Includes 205kg DOUBLE!)
+Skipping duplicate: Kuo Hsing-Chun 190kg Back Squat Session
+Skipping duplicate: Tian Tao 0 – 222kg Clean & Jerk World Record at 89kg
+Skipping duplicate: Karlos Nasar Power Snatches 2023 European Weightlifting Championships
+Skipping duplicate: Team China ft Tian Tao, Li Dayin, Liu “Gigachad” Huanhua 2023 Asian Championships
+Saved 0 new posts from All Things Gym
+
+Fetching: BarBend (https://barbend.com/feed/)
+Found 10 posts from BarBend
+Skipping duplicate: Best Vegan Creatine (2026): Plant-Based Picks for Every Athlete
+Skipping duplicate: Fueling the Future Deadlift World Record: Hafthor Björnsson’s 8,000-Calorie Diet
+Skipping duplicate: 2026 Olympia Qualification Points System Announced
+Skipping duplicate: Muscle Building: Whey Protein Continues to Perform Better Than Collagen
+Skipping duplicate: 4x Men’s Physique Olympia Champion Jeremy Buendia’s New Commercial Gym Tour 
+Skipping duplicate: Can Ashwagandha Boost Muscle Gains?
+Skipping duplicate: Should You Do 3-5 Reps for Size?
+Skipping duplicate: How to Build the Perfect Post-Workout Meal for Recovery
+Skipping duplicate: No Bench? No Problem. Try Simeon Panda’s Chest Exercise Swaps
+Skipping duplicate: Smelling Salts For Power: Derek Lunsford’s Leg Training During 2025 Mr. Olympia Prep
+Saved 0 new posts from BarBend
+
+Fetching: Stronger by Science (https://www.strongerbyscience.com/feed/)
+Found 15 posts from Stronger by Science
+Skipping duplicate: High volume vs high intensity: which builds more muscle?
+Skipping duplicate: Is lifting during pregnancy healthy?
+Skipping duplicate: How does sleep deprivation affect your workouts?
+Skipping duplicate: Can a little alcohol be healthy for lifters?
+Skipping duplicate: Is training on back-to-back days bad?
+Skipping duplicate: Are “seed oils” actually unhealthy?
+Skipping duplicate: Is body recomposition possible?
+Skipping duplicate: Are weighted vests worth it?
+Skipping duplicate: Does eccentric overload training enhance muscle growth?
+Skipping duplicate: Is leucine supplementation actually useful for building muscle?
+Skipping duplicate: Exercise selection for the hamstrings: a guide
+Skipping duplicate: Can a diet based on ultra-processed foods be healthy?
+Skipping duplicate: Is breakfast really the most important meal of the day?
+Skipping duplicate: Does tempo matter for muscle growth?
+Skipping duplicate: How heavy can you go for hypertrophy?
+Saved 0 new posts from Stronger by Science
+
+Fetching: Juggernaut Training Systems (https://www.jtsstrength.com/feed/)
+Found 10 posts from Juggernaut Training Systems
+Skipping duplicate: Optimizing Your Warmups
+Skipping duplicate: 5 Common Mistakes in the Bench Press
+Skipping duplicate: Considerations for Masters Lifters
+Skipping duplicate: 5 Common Mistakes in the Squat
+Skipping duplicate: Selecting and Progressing Your Weights
+Skipping duplicate: Having A Better Competition Mindset
+Skipping duplicate: How To Improve Recovery
+Skipping duplicate: Seun Jubril at The Arnold
+Skipping duplicate: How To PR On The Platform
+Skipping duplicate: Kate Cohen Powerlifting America Nationals
+Saved 0 new posts from Juggernaut Training Systems
+
+Fetching: Breaking Muscle (https://breakingmuscle.com/feed/)
+Found 12 posts from Breaking Muscle
+Skipping duplicate: The Best Smith Machine for Your Home Gym in 2025
+Skipping duplicate: The Strongest Pre-Workout Powders to Fuel Your Training in 2025
+Skipping duplicate: The Best Creatine Supplements for Men for Muscle Growth and Enhanced Recovery
+Skipping duplicate: The Best Elliptical Machines for a Low-Impact Cardio Workout at Home
+Skipping duplicate: The Best Power Racks of 2025: Our Top Picks for Strength Training
+Skipping duplicate: The 5 Best Outdoor Saunas for Getting Your Sweat On in 2025
+Skipping duplicate: The Best Protein Powders for Weight Loss, According to a Certified Nutrition Coach
+Skipping duplicate: The Best Compact Rowing Machines for Small Spaces in 2025
+Skipping duplicate: The Best Whey Protein Powders of 2025, According to a Certified Sports Nutrition Coach
+Skipping duplicate: Tonal Review (2025): Our Experts Put the Smart Home Gym to the Test
+Skipping duplicate: XWERKS Motion BCAA Review (2025): A Registered Dietitian’s Honest Thoughts
+Skipping duplicate: Assault Fitness AssaultBike Pro X Review (2025): Assault’s Best Bike Yet?
+Saved 0 new posts from Breaking Muscle
+
+Fetching: Lift Big Eat Big (https://www.liftbigeatbig.com/feed/)
+Found 10 posts from Lift Big Eat Big
+Skipping duplicate: Sig Klein: The German Pioneer Who Transformed Strength Training Into An Art Form
+Skipping duplicate: The Transgender In Sport Debate (Is There An Advantage?)
+Skipping duplicate: 8 Best Squat Alternatives For A Bad Back
+Skipping duplicate: Best Neck Harness (2026) – Rid Pencil Neck Syndrome
+Skipping duplicate: Tom Platz: The Quadfather Who Proved That Leg Training Is About Willpower, Mentality, and Complete Exhaustion
+Skipping duplicate: In-Season Rugby Strength & Conditioning Blueprint
+Skipping duplicate: Agility Ladders & Cone Drills Won’t Make You Faster Or More Agile
+Skipping duplicate: Why Are Republicans Fatter Than Democrats? A Data-Driven Case Study
+Skipping duplicate: Why Carnivore Is Making You Sicker And Unhealthy
+Skipping duplicate: The Greatest Upper Body Exercise In Existence
+Saved 0 new posts from Lift Big Eat Big
+
+Fetching: The Barbell Spin (https://thebarbellspin.com/feed/)
+Found 10 posts from The Barbell Spin
+✓ Saved: TCB4ALL, the Online Qualifier for Copa Sur, Now Live
+Skipping duplicate: Far East Throwdown Online Qualifier Underway
+Skipping duplicate: Bill Leahy, Katelynn Sanders Win 2026 TFX
+Skipping duplicate: Who Accepted Their Invite to Syndicate Crown?
+Skipping duplicate: French Throwdown Responds to Alleged Workout 3 Leak
+Skipping duplicate: Sean Woodland Returns to Broadcast Booth for 2026 CrossFit Open
+Skipping duplicate: Was Workout 3 of the French Throwdown Online Qualifier Leaked?
+Skipping duplicate: The Fittest Experience 2026 Kicks Off Today!
+Skipping duplicate: Luka Đukić Claims Workout 1 of French Throwdown Qualifier was Leaked
+Skipping duplicate: French Throwdown Online Qualifier Workouts Announced
+Saved 1 new posts from The Barbell Spin
+
+Fetching: International Weightlifting Federation (https://iwf.net/feed/)
+Found 6 posts from International Weightlifting Federation
+Skipping duplicate: Qualification System for the Olympic Games LA 2028 has been approved
+Skipping duplicate: IWF President congratulates new OCA President
+Skipping duplicate: IWF delegation visits Ningbo (CHN), site of the 2026 IWF Worlds
+Skipping duplicate: IWF President received by the President of Uzbekistan in Tashkent
+Skipping duplicate: Preliminary Entries for IWF World Junior Championships are due on February 2
+Skipping duplicate: IWF appoints Eleiko as Sole Supplier for LA 2028 Olympic Games
+Saved 0 new posts from International Weightlifting Federation
+
+
+✅ RSS Update Complete:
+   - Feeds processed: 14
+   - New posts saved: 1
+   - Errors: 6
+     • Error processing Weightlifting House: getaddrinfo ENOTFOUND www.weighthouseblog.com
+     • Error processing Catalyst Athletics: Status code 404
+     • Error processing USA Weightlifting: Unquoted attribute value
+Line: 2
+Column: 48
+Char: p
+     • Error processing Starting Strength: Status code 404
+     • Error processing Elite FTS: Status code 404
+     • Error processing T-Nation: Status code 404

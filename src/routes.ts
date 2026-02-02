@@ -62,6 +62,7 @@ router.put('/api/registrations/:id', requireAuth, eventRegCtrl.updateRegistratio
 router.delete('/api/registrations/:id', requireAuth, eventRegCtrl.deleteRegistration)
 router.get('/api/registrations/check/:eventId', requireAuth, eventRegCtrl.checkEventRegistration)
 router.post('/api/registrations/:id/preliminary', requireAuth, eventRegCtrl.submitPreliminaryEntry)
+router.get('/api/registrations/:id/preliminary-athletes', requireAuth, eventRegCtrl.getPreliminaryAthletes)
 router.post('/api/registrations/:id/final', requireAuth, eventRegCtrl.submitFinalEntry)
 router.post('/api/registrations/:id/pay', requireAuth, eventRegCtrl.payEntryFee)
 

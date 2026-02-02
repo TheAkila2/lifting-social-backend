@@ -414,12 +414,66 @@ export async function submitPreliminaryEntry(req: Request, res: Response) {
   }
 }
 
+// Get preliminary athletes for a registration
+export async function getPreliminaryAthletes(req: Request, res: Response) {
+  try {
+    const userId = (req as any).user.id
+    const { id } = req.params
+    
+    console.log('📖 Fetching preliminary athletes for registration:', id)
+    
+    const supabase = getSupabaseClient()
+    
+    // Verify user owns this registration
+    const { data: registration, error: regError } = await supabase
+      .from('event_registrations')
+      .select('id, user_id, club_name, gender, age_category')
+      .eq('id', id)
+      .eq('user_id', userId)
+      .single()
+    
+    if (regError || !registration) {
+      return res.status(404).json({ message: 'Registration not found' })
+    }
+    
+    // Get athletes
+    const { data: athletes, error: athletesError } = await supabase
+      .from('preliminary_entry_athletes')
+      .select('*')
+      .eq('registration_id', id)
+      .order('competitor_number', { ascending: true })
+    
+    if (athletesError) {
+      console.error('Error fetching athletes:', athletesError)
+      return res.status(500).json({ message: 'Failed to fetch athletes' })
+    }
+    
+    console.log(`✅ Found ${athletes?.length || 0} athletes`)
+    
+    return res.json({
+      registration: {
+        id: registration.id,
+        club_name: registration.club_name,
+        gender: registration.gender,
+        age_category: registration.age_category
+      },
+      athletes: athletes || []
+    })
+  } catch (err) {
+    console.error('Error fetching preliminary athletes:', err)
+    return res.status(500).json({ message: 'Server error' })
+  }
+}
+
 // Submit final entry
 export async function submitFinalEntry(req: Request, res: Response) {
   try {
     const userId = (req as any).user.id
     const { id } = req.params
-    const { confirmedWeightCategory, snatchOpener, cnjOpener, medicalClearance } = req.body
+    const { athletes } = req.body
+    
+    console.log('📝 Final entry submission for registration:', id)
+    console.log('📝 Received athletes:', athletes)
     
     const supabase = getSupabaseClient()
     
@@ -454,28 +508,52 @@ export async function submitFinalEntry(req: Request, res: Response) {
       return res.status(400).json({ message: 'Preliminary entry must be approved first' })
     }
     
-    // Check medical clearance if required
-    if (competition.require_medical_clearance && !medicalClearance) {
-      return res.status(400).json({ message: 'Medical clearance is required' })
-    }
-    
-    // Update registration
-    const { data: updated, error: updateError } = await supabase
+    // Update registration status
+    const { error: updateError } = await supabase
       .from('event_registrations')
       .update({
         status: 'final_pending',
-        confirmed_weight_category: confirmedWeightCategory || registration.weight_category,
-        snatch_opener: snatchOpener,
-        cnj_opener: cnjOpener,
-        medical_clearance: medicalClearance,
         final_submitted_at: new Date().toISOString()
       })
       .eq('id', id)
-      .select()
-      .single()
     
     if (updateError) {
+      console.error('Error updating registration:', updateError)
       return res.status(500).json({ message: 'Failed to submit final entry' })
+    }
+    
+    // Update athletes with opening attempts
+    if (athletes && athletes.length > 0) {
+      console.log(`📝 Updating ${athletes.length} athletes with opening attempts`)
+      
+      for (const athlete of athletes) {
+        const { error: athleteError } = await supabase
+          .from('preliminary_entry_athletes')
+          .update({
+            bodyweight: athlete.bodyweight,
+            snatch_opener: athlete.snatch_opener,
+            cnj_opener: athlete.cnj_opener
+          })
+          .eq('registration_id', id)
+          .eq('competitor_number', athlete.competitor_number)
+        
+        if (athleteError) {
+          console.error('Error updating athlete:', athleteError)
+        } else {
+          console.log(`✅ Updated athlete ${athlete.competitor_number}`)
+        }
+      }
+    }
+    
+    // Get updated registration
+    const { data: updated, error: fetchError } = await supabase
+      .from('event_registrations')
+      .select()
+      .eq('id', id)
+      .single()
+    
+    if (fetchError) {
+      return res.status(500).json({ message: 'Failed to fetch updated registration' })
     }
     
     return res.json(updated)
