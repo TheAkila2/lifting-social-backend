@@ -375,7 +375,9 @@ export async function submitPreliminaryEntry(req: Request, res: Response) {
     }
     
     // Save athletes to preliminary_entry_athletes table
+    console.log('Received athletes data:', athletes)
     if (athletes && Array.isArray(athletes) && athletes.length > 0) {
+      console.log(`Saving ${athletes.length} athletes for registration ${id}`)
       const athleteRecords = athletes.map((athlete: any, index: number) => ({
         registration_id: id,
         competitor_number: index + 1,
@@ -387,14 +389,22 @@ export async function submitPreliminaryEntry(req: Request, res: Response) {
         coach_name: athlete.coach_name || null
       }))
       
-      const { error: athletesError } = await supabase
+      console.log('Athlete records to insert:', JSON.stringify(athleteRecords, null, 2))
+      
+      const { data: insertedAthletes, error: athletesError } = await supabase
         .from('preliminary_entry_athletes')
         .insert(athleteRecords)
+        .select()
       
       if (athletesError) {
         console.error('Error saving athletes:', athletesError)
+        console.error('Failed athlete records:', athleteRecords)
         // Don't fail the whole request if athletes save fails
+      } else {
+        console.log(`✅ Successfully saved ${insertedAthletes?.length || 0} athletes`)
       }
+    } else {
+      console.log('No athletes data received or empty array')
     }
     
     return res.json(updated)
