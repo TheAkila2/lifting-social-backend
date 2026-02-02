@@ -9,7 +9,7 @@ export async function getProfile(req: AuthRequest, res: Response) {
     const supabase = getSupabaseClient()
     
     const { data: user, error } = await supabase
-      .from('users')
+      .from('website_users')
       .select('*, wishlist')
       .eq('id', req.user.id)
       .single()
@@ -45,7 +45,7 @@ export async function updateProfile(req: AuthRequest, res: Response) {
     
     const supabase = getSupabaseClient()
     const { data: user, error } = await supabase
-      .from('users')
+      .from('website_users')
       .update({ 
         name, 
         phone, 
@@ -77,7 +77,7 @@ export async function updateShippingAddress(req: AuthRequest, res: Response) {
     
     const supabase = getSupabaseClient()
     const { data: user, error } = await supabase
-      .from('users')
+      .from('website_users')
       .update({ 
         shipping_address: { street, city, state, zipCode, country } 
       })
@@ -104,7 +104,7 @@ export async function updateBillingAddress(req: AuthRequest, res: Response) {
     
     const supabase = getSupabaseClient()
     const { data: user, error } = await supabase
-      .from('users')
+      .from('website_users')
       .update({ 
         billing_address: { street, city, state, zipCode, country } 
       })
@@ -131,7 +131,7 @@ export async function updateNotifications(req: AuthRequest, res: Response) {
     
     const supabase = getSupabaseClient()
     const { data: user, error } = await supabase
-      .from('users')
+      .from('website_users')
       .update({ 
         notifications: { email, orderUpdates, programAlerts, announcements } 
       })
@@ -162,7 +162,7 @@ export async function changePassword(req: AuthRequest, res: Response) {
     
     const supabase = getSupabaseClient()
     const { data: user, error } = await supabase
-      .from('users')
+      .from('website_users')
       .select('*')
       .eq('id', req.user.id)
       .single()
@@ -180,7 +180,7 @@ export async function changePassword(req: AuthRequest, res: Response) {
     // Hash new password
     const hashedPassword = await bcrypt.hash(newPassword, 10)
     await supabase
-      .from('users')
+      .from('website_users')
       .update({ password: hashedPassword })
       .eq('id', req.user.id)
     
@@ -198,7 +198,7 @@ export async function toggleWishlist(req: AuthRequest, res: Response) {
     
     const supabase = getSupabaseClient()
     const { data: user, error } = await supabase
-      .from('users')
+      .from('website_users')
       .select('wishlist')
       .eq('id', req.user.id)
       .single()
@@ -219,7 +219,7 @@ export async function toggleWishlist(req: AuthRequest, res: Response) {
     }
     
     await supabase
-      .from('users')
+      .from('website_users')
       .update({ wishlist })
       .eq('id', req.user.id)
     
@@ -244,7 +244,7 @@ export async function getWishlist(req: AuthRequest, res: Response) {
   try {
     const supabase = getSupabaseClient()
     const { data: user, error } = await supabase
-      .from('users')
+      .from('website_users')
       .select('wishlist')
       .eq('id', req.user.id)
       .single()

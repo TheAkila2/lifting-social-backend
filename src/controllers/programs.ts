@@ -64,7 +64,7 @@ export async function enrollProgram(req: AuthRequest, res: Response) {
     
     // Get user
     const { data: user, error: userError } = await supabase
-      .from('users')
+      .from('website_users')
       .select('enrolled_programs')
       .eq('id', req.user.id)
       .single()
@@ -92,7 +92,7 @@ export async function enrollProgram(req: AuthRequest, res: Response) {
     })
     
     await supabase
-      .from('users')
+      .from('website_users')
       .update({ enrolled_programs: enrolledPrograms })
       .eq('id', req.user.id)
     
@@ -116,7 +116,7 @@ export async function getEnrolledPrograms(req: AuthRequest, res: Response) {
   try {
     const supabase = getSupabaseClient()
     const { data: user, error } = await supabase
-      .from('users')
+      .from('website_users')
       .select('enrolled_programs')
       .eq('id', req.user.id)
       .single()
@@ -147,7 +147,7 @@ export async function updateProgress(req: AuthRequest, res: Response) {
     
     const supabase = getSupabaseClient()
     const { data: user, error } = await supabase
-      .from('users')
+      .from('website_users')
       .select('enrolled_programs')
       .eq('id', req.user.id)
       .single()
@@ -175,7 +175,7 @@ export async function updateProgress(req: AuthRequest, res: Response) {
     }
     
     await supabase
-      .from('users')
+      .from('website_users')
       .update({ enrolled_programs: enrolledPrograms })
       .eq('id', req.user.id)
     
@@ -197,7 +197,7 @@ export async function cancelEnrollment(req: AuthRequest, res: Response) {
     
     const supabase = getSupabaseClient()
     const { data: user, error } = await supabase
-      .from('users')
+      .from('website_users')
       .select('enrolled_programs')
       .eq('id', req.user.id)
       .single()
@@ -220,7 +220,7 @@ export async function cancelEnrollment(req: AuthRequest, res: Response) {
     enrolledPrograms[programIndex].status = 'cancelled'
     
     await supabase
-      .from('users')
+      .from('website_users')
       .update({ enrolled_programs: enrolledPrograms })
       .eq('id', req.user.id)
     

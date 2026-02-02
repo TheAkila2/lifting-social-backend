@@ -73,7 +73,9 @@ export async function googleCallback(req: Request, res: Response) {
     if (!user) {
       // Create new user from Google OAuth
       console.log('Creating new Google OAuth user:', email)
-      const { data: newUser, error } = await supabase
+      
+      // Try with OAuth columns first, fallback to basic insert if columns don't exist
+      let insertResult = await supabase
         .from('website_users')
         .insert([{
           name: name || email.split('@')[0],
@@ -87,29 +89,68 @@ export async function googleCallback(req: Request, res: Response) {
         .select()
         .single()
 
-      if (error) {
-        console.error('Google signup error:', error)
+      // If failed due to missing columns, try with minimal fields only
+      if (insertResult.error && insertResult.error.code === 'PGRST204') {
+        console.log('OAuth columns not found, creating user with minimal fields...')
+        
+        // Try with password field (some schemas require it)
+        insertResult = await supabase
+          .from('website_users')
+          .insert([{
+            name: name || email.split('@')[0],
+            email,
+            avatar,
+            password: '', // Empty password for OAuth users
+            role: 'user'
+          }])
+          .select()
+          .single()
+        
+        // If still failing, try without password field
+        if (insertResult.error && insertResult.error.code === 'PGRST204') {
+          console.log('Password column issue, trying without it...')
+          insertResult = await supabase
+            .from('website_users')
+            .insert([{
+              name: name || email.split('@')[0],
+              email,
+              avatar,
+              role: 'user'
+            }])
+            .select()
+            .single()
+        }
+      }
+
+      if (insertResult.error) {
+        console.error('Google signup error:', insertResult.error)
         return res.status(500).json({ message: 'Failed to create user' })
       }
 
-      user = newUser
-    } else if (!user.google_id) {
-      // Update existing user with Google ID if not already set
-      const { data: updatedUser, error } = await supabase
-        .from('website_users')
-        .update({
-          google_id: googleId,
-          auth_provider: 'google',
-          avatar: avatar || user.avatar
-        })
-        .eq('id', user.id)
-        .select()
-        .single()
+      user = insertResult.data
+    } else {
+      // User exists - try to update with Google ID if OAuth columns exist
+      console.log('Existing user found:', email)
+      try {
+        const { data: updatedUser, error } = await supabase
+          .from('website_users')
+          .update({
+            google_id: googleId,
+            auth_provider: 'google',
+            avatar: avatar || user.avatar
+          })
+          .eq('id', user.id)
+          .select()
+          .single()
 
-      if (error) {
-        console.error('Update google_id error:', error)
-      } else {
-        user = updatedUser
+        if (!error && updatedUser) {
+          user = updatedUser
+        } else if (error) {
+          console.log('Could not update OAuth fields (columns may not exist):', error.message)
+          // Continue with existing user data - this is fine
+        }
+      } catch (err) {
+        console.log('OAuth column update skipped')
       }
     }
 
@@ -119,6 +160,9 @@ export async function googleCallback(req: Request, res: Response) {
       name: user.name, 
       role: user.role 
     })
+
+    console.log('✅ Generated JWT token for:', email)
+    console.log('Token preview:', token.substring(0, 50) + '...')
 
     return res.json({
       success: true,

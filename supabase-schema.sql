@@ -88,7 +88,8 @@ CREATE TABLE IF NOT EXISTS products (
   image TEXT,
   images TEXT[] DEFAULT '{}',
   description TEXT,
-  category VARCHAR(100),
+  category VARCHAR(100), -- men, women, accessories, supplements
+  subcategory VARCHAR(100), -- T-Shirts, Leggings, Belts, Protein, etc.
   inventory INTEGER DEFAULT 0,
   in_stock BOOLEAN DEFAULT true,
   featured BOOLEAN DEFAULT false,

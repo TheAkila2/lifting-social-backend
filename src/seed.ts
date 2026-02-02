@@ -15,14 +15,14 @@ async function seed() {
     await supabase.from('athletes').delete().neq('id', '00000000-0000-0000-0000-000000000000')
     await supabase.from('coaches').delete().neq('id', '00000000-0000-0000-0000-000000000000')
     await supabase.from('products').delete().neq('id', '00000000-0000-0000-0000-000000000000')
-    await supabase.from('users').delete().neq('id', '00000000-0000-0000-0000-000000000000')
+    await supabase.from('website_users').delete().neq('id', '00000000-0000-0000-0000-000000000000')
 
     // Create users
     console.log('Creating users...')
     const hashedPassword = await bcrypt.hash('password123', 10)
     
     const { data: users, error: userError } = await supabase
-      .from('users')
+      .from('website_users')
       .insert([
         {
           name: 'Admin User',

@@ -55,6 +55,7 @@ const router = (0, express_1.Router)();
 // Auth
 router.post('/api/auth/signup', authCtrl.signup);
 router.post('/api/auth/login', authCtrl.login);
+router.post('/api/auth/google/callback', authCtrl.googleCallback);
 // Products (public reads, admin-only writes)
 router.get('/api/products', productsCtrl.listProducts);
 router.get('/api/products/:id', productsCtrl.getProduct);
@@ -90,6 +91,10 @@ router.post('/api/registrations/:id/preliminary', auth_1.requireAuth, eventRegCt
 router.post('/api/registrations/:id/final', auth_1.requireAuth, eventRegCtrl.submitFinalEntry);
 router.post('/api/registrations/:id/pay', auth_1.requireAuth, eventRegCtrl.payEntryFee);
 router.post('/api/registrations/:id/withdraw', auth_1.requireAuth, eventRegCtrl.withdrawFromEvent);
+// Team Management (authenticated team managers)
+router.get('/api/registrations/:id/members', auth_1.requireAuth, eventRegCtrl.getTeamMembers);
+router.post('/api/registrations/:id/members', auth_1.requireAuth, eventRegCtrl.addTeamMember);
+router.delete('/api/registrations/:id/members/:memberId', auth_1.requireAuth, eventRegCtrl.removeTeamMember);
 // Event Registrations (admin)
 router.get('/api/admin/events/:eventId/registrations', auth_1.requireAdmin, eventRegCtrl.getEventRegistrations);
 router.get('/api/admin/events/:eventId/registrations/stats', auth_1.requireAdmin, eventRegCtrl.getEventRegistrationStats);

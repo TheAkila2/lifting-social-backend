@@ -62,7 +62,7 @@ async function enrollProgram(req, res) {
         }
         // Get user
         const { data: user, error: userError } = await supabase
-            .from('users')
+            .from('website_users')
             .select('enrolled_programs')
             .eq('id', req.user.id)
             .single();
@@ -83,7 +83,7 @@ async function enrollProgram(req, res) {
             progress: 0,
         });
         await supabase
-            .from('users')
+            .from('website_users')
             .update({ enrolled_programs: enrolledPrograms })
             .eq('id', req.user.id);
         res.json({
@@ -106,7 +106,7 @@ async function getEnrolledPrograms(req, res) {
     try {
         const supabase = (0, db_1.getSupabaseClient)();
         const { data: user, error } = await supabase
-            .from('users')
+            .from('website_users')
             .select('enrolled_programs')
             .eq('id', req.user.id)
             .single();
@@ -132,7 +132,7 @@ async function updateProgress(req, res) {
         }
         const supabase = (0, db_1.getSupabaseClient)();
         const { data: user, error } = await supabase
-            .from('users')
+            .from('website_users')
             .select('enrolled_programs')
             .eq('id', req.user.id)
             .single();
@@ -152,7 +152,7 @@ async function updateProgress(req, res) {
             enrolledPrograms[programIndex].status = 'completed';
         }
         await supabase
-            .from('users')
+            .from('website_users')
             .update({ enrolled_programs: enrolledPrograms })
             .eq('id', req.user.id);
         res.json({ message: 'Progress updated successfully', enrolledProgram: enrolledPrograms[programIndex] });
@@ -171,7 +171,7 @@ async function cancelEnrollment(req, res) {
         }
         const supabase = (0, db_1.getSupabaseClient)();
         const { data: user, error } = await supabase
-            .from('users')
+            .from('website_users')
             .select('enrolled_programs')
             .eq('id', req.user.id)
             .single();
@@ -187,7 +187,7 @@ async function cancelEnrollment(req, res) {
         // Update status to cancelled
         enrolledPrograms[programIndex].status = 'cancelled';
         await supabase
-            .from('users')
+            .from('website_users')
             .update({ enrolled_programs: enrolledPrograms })
             .eq('id', req.user.id);
         res.json({ message: 'Enrollment cancelled successfully' });

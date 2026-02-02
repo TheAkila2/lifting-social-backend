@@ -17,7 +17,7 @@ export async function getStats(req: Request, res: Response) {
       supabase.from('stories').select('*', { count: 'exact', head: true }),
       supabase.from('events').select('*', { count: 'exact', head: true }),
       supabase.from('products').select('*', { count: 'exact', head: true }),
-      supabase.from('users').select('*', { count: 'exact', head: true }),
+      supabase.from('website_users').select('*', { count: 'exact', head: true }),
     ])
 
     // Get total medals from athletes

@@ -149,7 +149,7 @@ export async function reorder(req: AuthRequest, res: Response) {
     
     // Get user's current addresses
     const { data: user } = await supabase
-      .from('users')
+      .from('website_users')
       .select('shipping_address, billing_address')
       .eq('id', req.user.id)
       .single()

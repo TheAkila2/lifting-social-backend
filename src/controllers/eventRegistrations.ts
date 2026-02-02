@@ -18,13 +18,8 @@ export async function getMyRegistrations(req: Request, res: Response) {
       .select(`
         *,
         competition:competitions (
-          id, name, slug, date, end_date, location, venue, cover_image,
-          status, entry_fee, registration_start, registration_end,
-          preliminary_entry_open, preliminary_entry_start, preliminary_entry_end,
-          final_entry_open, final_entry_start, final_entry_end,
-          is_published
-        ),
-        session:sessions (id, name, session_number, start_time)
+          id, name, slug, date, location, registration_open, preliminary_entry_open, final_entry_open, preliminary_entry_start, preliminary_entry_end, final_entry_start, final_entry_end
+        )
       `)
       .eq('user_id', userId)
       .order('registered_at', { ascending: false })
@@ -49,8 +44,7 @@ export async function getRegistration(req: Request, res: Response) {
       .from('event_registrations')
       .select(`
         *,
-        competition:competitions (*),
-        session:sessions (*)
+        competition:competitions (id, name, slug, date, location, status, registration_open)
       `)
       .eq('id', id)
       .eq('user_id', userId)
@@ -70,15 +64,46 @@ export async function getRegistration(req: Request, res: Response) {
 // Register for a competition
 export async function registerForEvent(req: Request, res: Response) {
   try {
+    console.log('📝 Registration request received')
+    console.log('User ID:', (req as any).user.id)
+    console.log('Request body:', JSON.stringify(req.body, null, 2))
+    
     const userId = (req as any).user.id
-    const { competitionId, weightCategory, gender, clubName, federationId, coachName, coachPhone, coachEmail, athleteNotes, dateOfBirth, nationality } = req.body
+    const { 
+      competitionId, 
+      // Team registration fields (NEW)
+      isTeamRegistration,
+      teamName,
+      teamManagerName,
+      teamManagerPhone,
+      teamManagerEmail,
+      teamSize,
+      // Individual athlete fields (only for non-team registrations)
+      weightCategory, 
+      gender,
+      ageCategory,
+      dateOfBirth, 
+      nationality,
+      // Legacy fields for backwards compatibility
+      clubName, 
+      federationId, 
+      coachName, 
+      coachPhone, 
+      coachEmail, 
+      athleteNotes,
+      notes,
+      phoneNo
+    } = req.body
     
     // Support both eventId (legacy) and competitionId
     const compId = competitionId || req.body.eventId
     
     if (!compId) {
+      console.log('❌ No competition ID provided')
       return res.status(400).json({ message: 'Competition ID is required' })
     }
+    
+    console.log('Competition ID:', compId)
     
     const supabase = getSupabaseClient()
     
@@ -90,13 +115,19 @@ export async function registerForEvent(req: Request, res: Response) {
       .single()
     
     if (compError || !competition) {
+      console.log('❌ Competition not found:', compError)
       return res.status(404).json({ message: 'Competition not found' })
     }
     
+    console.log('✅ Competition found:', competition.name)
+    
     // Check if registration is open
     if (!competition.registration_open) {
+      console.log('❌ Registration is closed')
       return res.status(400).json({ message: 'Registration is not open for this competition' })
     }
+    
+    console.log('✅ Registration is open')
     
     // Check registration dates
     const now = new Date()
@@ -107,67 +138,122 @@ export async function registerForEvent(req: Request, res: Response) {
       return res.status(400).json({ message: 'Registration deadline has passed' })
     }
     
-    // Check if already registered
-    const { data: existing } = await supabase
-      .from('event_registrations')
-      .select('id')
-      .eq('user_id', userId)
-      .eq('competition_id', compId)
-      .single()
-    
-    if (existing) {
-      return res.status(400).json({ message: 'You are already registered for this competition' })
-    }
-    
-    // Check max participants
-    if (competition.max_participants) {
-      const { count } = await supabase
+    // Check if already registered (for team registrations only)
+    if (isTeamRegistration) {
+      const { data: existing } = await supabase
         .from('event_registrations')
-        .select('*', { count: 'exact', head: true })
+        .select('id')
+        .eq('user_id', userId)
         .eq('competition_id', compId)
-        .not('status', 'in', '("withdrawn","disqualified")')
+        .eq('is_team_registration', true)
+        .single()
       
-      if (count && count >= competition.max_participants) {
-        return res.status(400).json({ message: 'Competition is at full capacity' })
+      if (existing) {
+        return res.status(400).json({ message: 'You already have a team registered for this competition' })
       }
     }
     
+    // Validate team registration fields
+    if (isTeamRegistration) {
+      console.log('📋 Validating team registration fields')
+      if (!teamName) {
+        console.log('❌ Team name missing')
+        return res.status(400).json({ message: 'Team name is required' })
+      }
+      if (!teamManagerName) {
+        console.log('❌ Team manager name missing')
+        return res.status(400).json({ message: 'Team manager name is required' })
+      }
+      if (!teamManagerPhone) {
+        console.log('❌ Team manager phone missing')
+        return res.status(400).json({ message: 'Team manager phone is required' })
+      }
+      if (!ageCategory) {
+        console.log('❌ Age category missing')
+        return res.status(400).json({ message: 'Age category is required' })
+      }
+      console.log('✅ Team registration fields valid')
+    } else {
+      // Validate individual registration fields
+      console.log('👤 Validating individual registration fields')
+      if (!gender) {
+        console.log('❌ Gender missing')
+        return res.status(400).json({ message: 'Gender is required' })
+      }
+      console.log('✅ Individual registration fields valid')
+    }
+    
     // Create registration
+    const registrationData: any = {
+      user_id: userId,
+      competition_id: compId,
+      status: 'pending',
+      registered_at: new Date().toISOString(),
+      is_team_registration: isTeamRegistration || false,
+      registered_athletes_count: 0
+    }
+
+    // Team registration fields
+    if (isTeamRegistration) {
+      registrationData.club_name = teamName
+      registrationData.team_manager_name = teamManagerName
+      registrationData.team_manager_phone = teamManagerPhone
+      registrationData.team_manager_email = teamManagerEmail || null
+      registrationData.team_size = teamSize || 0
+      registrationData.age_category = ageCategory
+      registrationData.athlete_notes = notes || athleteNotes || null
+      // Gender not required for team registration
+      registrationData.gender = null
+    } else {
+      // Individual registration fields
+      registrationData.weight_category = weightCategory || ''
+      registrationData.gender = gender
+      registrationData.age_category = ageCategory || null
+      registrationData.date_of_birth = dateOfBirth || null
+      registrationData.nationality = nationality || null
+      
+      // Legacy fields
+      if (teamName || clubName) {
+        registrationData.club_name = teamName || clubName
+      }
+      if (coachName) {
+        registrationData.coach_name = coachName
+      }
+      if (phoneNo || coachPhone) {
+        registrationData.coach_phone = phoneNo || coachPhone
+      }
+      if (notes || athleteNotes) {
+        registrationData.athlete_notes = notes || athleteNotes
+      }
+      if (federationId) registrationData.federation_id = federationId
+      if (coachEmail) registrationData.coach_email = coachEmail
+    }
+
+    console.log('💾 Creating registration with data:', JSON.stringify(registrationData, null, 2))
+
     const { data: registration, error: regError } = await supabase
       .from('event_registrations')
-      .insert([{
-        user_id: userId,
-        competition_id: compId,
-        status: 'registered',
-        weight_category: weightCategory,
-        gender,
-        date_of_birth: dateOfBirth,
-        nationality,
-        club_name: clubName,
-        federation_id: federationId,
-        coach_name: coachName,
-        coach_phone: coachPhone,
-        coach_email: coachEmail,
-        athlete_notes: athleteNotes,
-        registered_at: new Date().toISOString()
-      }])
+      .insert([registrationData])
       .select()
       .single()
     
     if (regError) {
-      console.error('Registration error:', regError)
-      return res.status(500).json({ message: 'Failed to register' })
+      console.error('❌ Registration error:', regError)
+      return res.status(500).json({ message: 'Failed to register', error: regError.message })
     }
     
-    // Update competition participant count
+    console.log('✅ Registration created successfully:', registration.id)
+    
+    // Update competition participant count (teams count as 1 until athletes are added)
     await supabase
       .from('competitions')
       .update({ current_participants: (competition.current_participants || 0) + 1 })
       .eq('id', compId)
     
+    console.log('✅ Registration complete, returning response')
     return res.status(201).json(registration)
   } catch (err) {
-    console.error('Error registering:', err)
+    console.error('❌ Error registering:', err)
     return res.status(500).json({ message: 'Server error' })
   }
 }
@@ -177,6 +263,8 @@ export async function checkEventRegistration(req: Request, res: Response) {
   try {
     const userId = (req as any).user.id
     const { eventId } = req.params
+    
+    console.log('🔍 Checking registration for user:', userId, 'event:', eventId)
     
     const supabase = getSupabaseClient()
     
@@ -188,10 +276,22 @@ export async function checkEventRegistration(req: Request, res: Response) {
       .eq('competition_id', eventId)
       .single()
     
+    console.log('📝 Registration check result:', { 
+      found: !!registration, 
+      error: error?.message,
+      registration: registration ? {
+        id: registration.id,
+        status: registration.status,
+        registered_at: registration.registered_at
+      } : null
+    })
+    
     if (error || !registration) {
+      console.log('✅ No registration found - user can register')
       return res.json({ registered: false })
     }
     
+    console.log('⚠️ Registration found - user already registered')
     return res.json({ 
       registered: true, 
       registration 
@@ -207,14 +307,14 @@ export async function submitPreliminaryEntry(req: Request, res: Response) {
   try {
     const userId = (req as any).user.id
     const { id } = req.params
-    const { weightCategory, entryTotal, bestSnatch, bestCleanJerk, clubName, federationId, coachName, coachPhone, coachEmail } = req.body
+    const { weightCategory, entryTotal, bestSnatch, bestCleanJerk, clubName, federationId, coachName, coachPhone, coachEmail, athletes, gender, address, telephone } = req.body
     
     const supabase = getSupabaseClient()
     
     // Get registration
     const { data: registration, error: regError } = await supabase
       .from('event_registrations')
-      .select('*, competition:competitions(*)')
+      .select('*, competition:competitions(id, name, preliminary_entry_open, preliminary_entry_start, preliminary_entry_end)')
       .eq('id', id)
       .eq('user_id', userId)
       .single()
@@ -242,6 +342,12 @@ export async function submitPreliminaryEntry(req: Request, res: Response) {
       return res.status(400).json({ message: 'Cannot submit preliminary entry at this stage' })
     }
     
+    // Delete existing preliminary athletes if resubmitting
+    await supabase
+      .from('preliminary_entry_athletes')
+      .delete()
+      .eq('registration_id', id)
+    
     // Update registration
     const { data: updated, error: updateError } = await supabase
       .from('event_registrations')
@@ -256,6 +362,8 @@ export async function submitPreliminaryEntry(req: Request, res: Response) {
         coach_name: coachName,
         coach_phone: coachPhone,
         coach_email: coachEmail,
+        gender: gender,
+        team_manager_phone: telephone,
         preliminary_submitted_at: new Date().toISOString()
       })
       .eq('id', id)
@@ -264,6 +372,29 @@ export async function submitPreliminaryEntry(req: Request, res: Response) {
     
     if (updateError) {
       return res.status(500).json({ message: 'Failed to submit preliminary entry' })
+    }
+    
+    // Save athletes to preliminary_entry_athletes table
+    if (athletes && Array.isArray(athletes) && athletes.length > 0) {
+      const athleteRecords = athletes.map((athlete: any, index: number) => ({
+        registration_id: id,
+        competitor_number: index + 1,
+        name: athlete.name,
+        weight_category: athlete.weight_category,
+        date_of_birth: athlete.date_of_birth || null,
+        id_number: athlete.id_number || null,
+        best_total: athlete.best_total,
+        coach_name: athlete.coach_name || null
+      }))
+      
+      const { error: athletesError } = await supabase
+        .from('preliminary_entry_athletes')
+        .insert(athleteRecords)
+      
+      if (athletesError) {
+        console.error('Error saving athletes:', athletesError)
+        // Don't fail the whole request if athletes save fails
+      }
     }
     
     return res.json(updated)
@@ -285,7 +416,7 @@ export async function submitFinalEntry(req: Request, res: Response) {
     // Get registration
     const { data: registration, error: regError } = await supabase
       .from('event_registrations')
-      .select('*, competition:competitions(*)')
+      .select('*, competition:competitions(id, name, final_entry_open, final_entry_start, final_entry_end, require_medical_clearance)')
       .eq('id', id)
       .eq('user_id', userId)
       .single()
@@ -356,7 +487,7 @@ export async function payEntryFee(req: Request, res: Response) {
     // Get registration
     const { data: registration, error: regError } = await supabase
       .from('event_registrations')
-      .select('*, competition:competitions(*)')
+      .select('*, competition:competitions(id, name, entry_fee)')
       .eq('id', id)
       .eq('user_id', userId)
       .single()
@@ -392,60 +523,6 @@ export async function payEntryFee(req: Request, res: Response) {
     return res.json(updated)
   } catch (err) {
     console.error('Error processing payment:', err)
-    return res.status(500).json({ message: 'Server error' })
-  }
-}
-
-// Withdraw from competition
-export async function withdrawFromEvent(req: Request, res: Response) {
-  try {
-    const userId = (req as any).user.id
-    const { id } = req.params
-    const { reason } = req.body
-    
-    const supabase = getSupabaseClient()
-    
-    // Get registration
-    const { data: registration, error: regError } = await supabase
-      .from('event_registrations')
-      .select('*, competition:competitions(*)')
-      .eq('id', id)
-      .eq('user_id', userId)
-      .single()
-    
-    if (regError || !registration) {
-      return res.status(404).json({ message: 'Registration not found' })
-    }
-    
-    // Can't withdraw if already withdrawn or completed
-    if (['withdrawn', 'disqualified'].includes(registration.status)) {
-      return res.status(400).json({ message: 'Already withdrawn from competition' })
-    }
-    
-    // Update status
-    const { data: updated, error: updateError } = await supabase
-      .from('event_registrations')
-      .update({
-        status: 'withdrawn',
-        athlete_notes: reason ? `Withdrawal reason: ${reason}` : registration.athlete_notes
-      })
-      .eq('id', id)
-      .select()
-      .single()
-    
-    if (updateError) {
-      return res.status(500).json({ message: 'Failed to withdraw' })
-    }
-    
-    // Update competition participant count
-    await supabase
-      .from('competitions')
-      .update({ current_participants: Math.max(0, (registration.competition.current_participants || 1) - 1) })
-      .eq('id', registration.competition_id)
-    
-    return res.json({ message: 'Successfully withdrawn from competition', registration: updated })
-  } catch (err) {
-    console.error('Error withdrawing:', err)
     return res.status(500).json({ message: 'Server error' })
   }
 }
@@ -687,11 +764,10 @@ export async function getFinalEntries(req: Request, res: Response) {
         confirmed_weight_category,
         status,
         registered_at,
-        website_users(full_name),
-        wl_users(full_name)
+        website_users(name)
       `)
       .eq('competition_id', competitionId)
-      .in('status', ['final_approved', 'final_submitted'])
+      .in('status', ['final_approved', 'final_submitted', 'final_pending'])
       .order('confirmed_weight_category', { ascending: true })
       .order('entry_total', { ascending: false })
     
@@ -705,7 +781,7 @@ export async function getFinalEntries(req: Request, res: Response) {
     // Transform data to match frontend expectations
     const entries = (registrations || []).map((reg: any, index: number) => ({
       id: reg.id,
-      athleteName: reg.website_users?.full_name || reg.wl_users?.full_name || `Athlete ${index + 1}`,
+      athleteName: reg.website_users?.name || `Athlete ${index + 1}`,
       registrationNumber: reg.id,
       weightCategory: reg.confirmed_weight_category || reg.weight_category || 'Unknown',
       bestTotal: reg.entry_total,
@@ -762,11 +838,10 @@ export async function getPreliminaryEntries(req: Request, res: Response) {
         coach_email,
         status,
         registered_at,
-        website_users(full_name, date_of_birth),
-        wl_users(full_name, date_of_birth)
+        website_users(name, date_of_birth)
       `)
       .eq('competition_id', competitionId)
-      .in('status', ['preliminary_approved', 'preliminary_submitted', 'registered'])
+      .in('status', ['preliminary_approved', 'preliminary_submitted', 'registered', 'preliminary_pending'])
       .order('weight_category', { ascending: true })
       .order('entry_total', { ascending: false })
     
@@ -779,10 +854,10 @@ export async function getPreliminaryEntries(req: Request, res: Response) {
     
     // Transform data to match frontend expectations
     const entries = (registrations || []).map((reg: any, index: number) => {
-      const userProfile = reg.website_users || reg.wl_users
+      const userProfile = reg.website_users
       return {
         id: reg.id,
-        athleteName: userProfile?.full_name || `Athlete ${index + 1}`,
+        athleteName: userProfile?.name || `Athlete ${index + 1}`,
         dateOfBirth: userProfile?.date_of_birth ? new Date(userProfile.date_of_birth).toLocaleDateString() : undefined,
         registrationNumber: reg.id,
         weightCategory: reg.weight_category || 'Unknown',
@@ -802,3 +877,363 @@ export async function getPreliminaryEntries(req: Request, res: Response) {
   }
 }
 
+// =====================================================
+// TEAM MANAGEMENT ENDPOINTS
+// =====================================================
+
+// Get team members
+export async function getTeamMembers(req: Request, res: Response) {
+  try {
+    const userId = (req as any).user.id
+    const { id } = req.params // registration ID
+    const supabase = getSupabaseClient()
+    
+    // Verify this is the team owner
+    const { data: teamReg, error: teamError } = await supabase
+      .from('event_registrations')
+      .select('*')
+      .eq('id', id)
+      .eq('user_id', userId)
+      .eq('is_team_registration', true)
+      .single()
+    
+    if (teamError || !teamReg) {
+      return res.status(404).json({ message: 'Team registration not found' })
+    }
+    
+    // Get all athletes in this team
+    const { data: members, error: membersError } = await supabase
+      .from('event_registrations')
+      .select('*')
+      .eq('parent_registration_id', id)
+      .order('created_at', { ascending: true })
+    
+    if (membersError) {
+      console.error('Error fetching team members:', membersError)
+      return res.status(500).json({ message: 'Failed to fetch team members' })
+    }
+    
+    return res.json({ success: true, data: members || [] })
+  } catch (err) {
+    console.error('Error fetching team members:', err)
+    return res.status(500).json({ message: 'Server error' })
+  }
+}
+
+// Add team member (during preliminary entry phase)
+export async function addTeamMember(req: Request, res: Response) {
+  try {
+    const userId = (req as any).user.id
+    const { id } = req.params // registration ID (team)
+    const { 
+      athleteName,
+      gender,
+      dateOfBirth,
+      nationality,
+      weightCategory,
+      entryTotal,
+      bestSnatch,
+      bestCleanJerk
+    } = req.body
+    
+    const supabase = getSupabaseClient()
+    
+    // Verify this is the team owner and it's a team registration
+    const { data: teamReg, error: teamError } = await supabase
+      .from('event_registrations')
+      .select(`
+        *,
+        competition:competitions(
+          id,
+          name,
+          preliminary_entry_open,
+          preliminary_entry_start,
+          preliminary_entry_end
+        )
+      `)
+      .eq('id', id)
+      .eq('user_id', userId)
+      .eq('is_team_registration', true)
+      .single()
+    
+    if (teamError || !teamReg) {
+      return res.status(404).json({ message: 'Team registration not found' })
+    }
+    
+    // Check if preliminary entry period is open
+    const competition = (teamReg as any).competition
+    if (!competition.preliminary_entry_open) {
+      return res.status(400).json({ message: 'Preliminary entry period is not open yet' })
+    }
+    
+    const now = new Date()
+    if (competition.preliminary_entry_start && new Date(competition.preliminary_entry_start) > now) {
+      return res.status(400).json({ message: 'Preliminary entry period has not started' })
+    }
+    if (competition.preliminary_entry_end && new Date(competition.preliminary_entry_end) < now) {
+      return res.status(400).json({ message: 'Preliminary entry deadline has passed' })
+    }
+    
+    // Validate required fields
+    if (!athleteName || !gender || !weightCategory) {
+      return res.status(400).json({ message: 'Athlete name, gender, and weight category are required' })
+    }
+    
+    // Check if team size limit reached
+    if (teamReg.team_size > 0 && teamReg.registered_athletes_count >= teamReg.team_size) {
+      return res.status(400).json({ message: 'Team size limit reached' })
+    }
+    
+    // Create athlete registration
+    const athleteData: any = {
+      user_id: userId, // Same user ID as team manager
+      competition_id: teamReg.competition_id,
+      parent_registration_id: id,
+      is_team_registration: false,
+      athlete_name: athleteName,
+      gender,
+      date_of_birth: dateOfBirth || null,
+      nationality: nationality || null,
+      weight_category: weightCategory,
+      entry_total: entryTotal || null,
+      best_snatch: bestSnatch || null,
+      best_clean_jerk: bestCleanJerk || null,
+      club_name: teamReg.club_name,
+      status: 'preliminary_pending',
+      registered_at: new Date().toISOString()
+    }
+    
+    const { data: athlete, error: athleteError } = await supabase
+      .from('event_registrations')
+      .insert([athleteData])
+      .select()
+      .single()
+    
+    if (athleteError) {
+      console.error('Error adding team member:', athleteError)
+      return res.status(500).json({ message: 'Failed to add team member', error: athleteError.message })
+    }
+    
+    // Update team's registered_athletes_count
+    await supabase
+      .from('event_registrations')
+      .update({ registered_athletes_count: teamReg.registered_athletes_count + 1 })
+      .eq('id', id)
+    
+    return res.status(201).json({ success: true, data: athlete })
+  } catch (err) {
+    console.error('Error adding team member:', err)
+    return res.status(500).json({ message: 'Server error' })
+  }
+}
+
+// Remove team member
+export async function removeTeamMember(req: Request, res: Response) {
+  try {
+    const userId = (req as any).user.id
+    const { id, memberId } = req.params
+    const supabase = getSupabaseClient()
+    
+    // Verify this is the team owner
+    const { data: teamReg, error: teamError } = await supabase
+      .from('event_registrations')
+      .select('*')
+      .eq('id', id)
+      .eq('user_id', userId)
+      .eq('is_team_registration', true)
+      .single()
+    
+    if (teamError || !teamReg) {
+      return res.status(404).json({ message: 'Team registration not found' })
+    }
+    
+    // Verify the member belongs to this team
+    const { data: member, error: memberError } = await supabase
+      .from('event_registrations')
+      .select('*')
+      .eq('id', memberId)
+      .eq('parent_registration_id', id)
+      .single()
+    
+    if (memberError || !member) {
+      return res.status(404).json({ message: 'Team member not found' })
+    }
+    
+    // Delete the member
+    const { error: deleteError } = await supabase
+      .from('event_registrations')
+      .delete()
+      .eq('id', memberId)
+    
+    if (deleteError) {
+      console.error('Error removing team member:', deleteError)
+      return res.status(500).json({ message: 'Failed to remove team member' })
+    }
+    
+    // Update team's registered_athletes_count
+    await supabase
+      .from('event_registrations')
+      .update({ registered_athletes_count: Math.max(0, teamReg.registered_athletes_count - 1) })
+      .eq('id', id)
+    
+    return res.json({ success: true, message: 'Team member removed successfully' })
+  } catch (err) {
+    console.error('Error removing team member:', err)
+    return res.status(500).json({ message: 'Server error' })
+  }
+}
+
+// Update a registration (user can only update their own pending registrations)
+export async function updateRegistration(req: Request, res: Response) {
+  try {
+    const userId = (req as any).user.id
+    const { id } = req.params
+    const supabase = getSupabaseClient()
+    
+    console.log('📝 Update registration request:', id)
+    console.log('User ID:', userId)
+    console.log('Update data:', req.body)
+    
+    // Check if registration exists and belongs to user
+    const { data: registration, error: fetchError } = await supabase
+      .from('event_registrations')
+      .select('*')
+      .eq('id', id)
+      .single()
+    
+    if (fetchError || !registration) {
+      console.log('❌ Registration not found')
+      return res.status(404).json({ message: 'Registration not found' })
+    }
+    
+    // Check ownership
+    if (registration.user_id !== userId) {
+      console.log('❌ Not authorized - user does not own this registration')
+      return res.status(403).json({ message: 'Not authorized to update this registration' })
+    }
+    
+    // Only allow updates if status is pending
+    if (registration.status !== 'pending') {
+      console.log('❌ Cannot update - status is not pending:', registration.status)
+      return res.status(400).json({ message: 'Can only update pending registrations' })
+    }
+    
+    console.log('✅ Authorization passed, updating registration')
+    
+    const {
+      isTeamRegistration,
+      teamName,
+      teamManagerName,
+      teamManagerPhone,
+      teamManagerEmail,
+      teamSize,
+      gender,
+      weightCategory,
+      clubName,
+      coachName,
+      coachPhone,
+      coachEmail,
+      athleteNotes,
+      notes
+    } = req.body
+    
+    const updateData: any = {}
+    
+    if (isTeamRegistration) {
+      // Team registration updates
+      if (teamName !== undefined) updateData.club_name = teamName
+      if (teamManagerName !== undefined) updateData.team_manager_name = teamManagerName
+      if (teamManagerPhone !== undefined) updateData.team_manager_phone = teamManagerPhone
+      if (teamManagerEmail !== undefined) updateData.team_manager_email = teamManagerEmail
+      if (teamSize !== undefined) updateData.team_size = teamSize
+      if (notes !== undefined) updateData.athlete_notes = notes
+    } else {
+      // Individual registration updates
+      if (gender !== undefined) updateData.gender = gender
+      if (weightCategory !== undefined) updateData.weight_category = weightCategory
+      if (clubName !== undefined) updateData.club_name = clubName
+      if (coachName !== undefined) updateData.coach_name = coachName
+      if (coachPhone !== undefined) updateData.coach_phone = coachPhone
+      if (coachEmail !== undefined) updateData.coach_email = coachEmail
+      if (athleteNotes !== undefined) updateData.athlete_notes = athleteNotes
+    }
+    
+    console.log('💾 Updating with data:', updateData)
+    
+    const { data: updated, error: updateError } = await supabase
+      .from('event_registrations')
+      .update(updateData)
+      .eq('id', id)
+      .select()
+      .single()
+    
+    if (updateError) {
+      console.error('❌ Update error:', updateError)
+      return res.status(500).json({ message: 'Failed to update registration' })
+    }
+    
+    console.log('✅ Registration updated successfully')
+    return res.json(updated)
+  } catch (err) {
+    console.error('❌ Error updating registration:', err)
+    return res.status(500).json({ message: 'Server error' })
+  }
+}
+
+// Delete a registration
+export async function deleteRegistration(req: Request, res: Response) {
+  try {
+    const userId = (req as any).user.id
+    const { id } = req.params
+    const supabase = getSupabaseClient()
+    
+    console.log('🗑️ Delete request for registration:', id, 'by user:', userId)
+    
+    // Check if registration exists and belongs to user (or user is admin)
+    const { data: registration, error: fetchError } = await supabase
+      .from('event_registrations')
+      .select('*')
+      .eq('id', id)
+      .single()
+    
+    if (fetchError || !registration) {
+      console.log('❌ Registration not found:', id)
+      return res.status(404).json({ message: 'Registration not found' })
+    }
+    
+    console.log('📋 Found registration:', {
+      id: registration.id,
+      user_id: registration.user_id,
+      status: registration.status,
+      team_name: registration.club_name
+    })
+    
+    // Allow deletion if user owns the registration or is admin
+    const isOwner = registration.user_id === userId
+    const isAdmin = (req as any).user.role === 'admin'
+    
+    console.log('🔐 Authorization check:', { isOwner, isAdmin, requestorRole: (req as any).user.role })
+    
+    if (!isOwner && !isAdmin) {
+      console.log('⛔ Unauthorized delete attempt')
+      return res.status(403).json({ message: 'Not authorized to delete this registration' })
+    }
+    
+    // Delete the registration
+    const { error: deleteError } = await supabase
+      .from('event_registrations')
+      .delete()
+      .eq('id', id)
+    
+    if (deleteError) {
+      console.error('❌ Error deleting registration:', deleteError)
+      return res.status(500).json({ message: 'Failed to delete registration' })
+    }
+    
+    console.log('✅ Registration deleted successfully:', id)
+    return res.json({ success: true, message: 'Registration deleted successfully' })
+  } catch (err) {
+    console.error('Error deleting registration:', err)
+    return res.status(500).json({ message: 'Server error' })
+  }
+}

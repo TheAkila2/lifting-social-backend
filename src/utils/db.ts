@@ -18,7 +18,7 @@ export function getSupabaseClient(): SupabaseClient {
 export async function testConnection() {
   try {
     const client = getSupabaseClient()
-    const { error } = await client.from('users').select('count').limit(1)
+    const { error } = await client.from('website_users').select('count').limit(1)
     
     if (error && error.code !== 'PGRST116') { // PGRST116 = relation does not exist
       throw error

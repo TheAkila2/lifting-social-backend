@@ -42,7 +42,7 @@ async function getProduct(req, res) {
 }
 async function createProduct(req, res) {
     try {
-        const { name, slug, price, comparePrice, image, description, category, inventory, inStock, featured } = req.body;
+        const { name, slug, price, comparePrice, image, images, description, category, subcategory, inventory, inStock, featured, sizes, colors, material, care, features } = req.body;
         if (!name || !slug || !price) {
             return res.status(400).json({ message: 'Name, slug, and price are required' });
         }
@@ -64,11 +64,18 @@ async function createProduct(req, res) {
                 price,
                 compare_price: comparePrice,
                 image,
+                images,
                 description,
                 category,
+                subcategory,
                 inventory: inventory || 0,
                 in_stock: inStock !== undefined ? inStock : true,
                 featured: featured || false,
+                sizes,
+                colors,
+                material,
+                care,
+                features,
             }])
             .select()
             .single();

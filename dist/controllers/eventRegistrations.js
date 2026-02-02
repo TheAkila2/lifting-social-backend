@@ -17,6 +17,9 @@ exports.assignLotNumbers = assignLotNumbers;
 exports.getEventRegistrationStats = getEventRegistrationStats;
 exports.getFinalEntries = getFinalEntries;
 exports.getPreliminaryEntries = getPreliminaryEntries;
+exports.getTeamMembers = getTeamMembers;
+exports.addTeamMember = addTeamMember;
+exports.removeTeamMember = removeTeamMember;
 const db_1 = require("../utils/db");
 // Weight categories for IWF standards (2024)
 exports.WEIGHT_CATEGORIES = {
@@ -33,13 +36,8 @@ async function getMyRegistrations(req, res) {
             .select(`
         *,
         competition:competitions (
-          id, name, slug, date, end_date, location, venue, cover_image,
-          status, entry_fee, registration_start, registration_end,
-          preliminary_entry_open, preliminary_entry_start, preliminary_entry_end,
-          final_entry_open, final_entry_start, final_entry_end,
-          is_published
-        ),
-        session:sessions (id, name, session_number, start_time)
+          id, name, slug, date, location
+        )
       `)
             .eq('user_id', userId)
             .order('registered_at', { ascending: false });
@@ -62,8 +60,7 @@ async function getRegistration(req, res) {
             .from('event_registrations')
             .select(`
         *,
-        competition:competitions (*),
-        session:sessions (*)
+        competition:competitions (id, name, slug, date, location, status, registration_open)
       `)
             .eq('id', id)
             .eq('user_id', userId)
@@ -82,7 +79,13 @@ async function getRegistration(req, res) {
 async function registerForEvent(req, res) {
     try {
         const userId = req.user.id;
-        const { competitionId, weightCategory, gender, clubName, federationId, coachName, coachPhone, coachEmail, athleteNotes, dateOfBirth, nationality } = req.body;
+        const { competitionId, 
+        // Team registration fields (NEW)
+        isTeamRegistration, teamName, teamManagerName, teamManagerPhone, teamManagerEmail, teamSize, 
+        // Individual athlete fields (only for non-team registrations)
+        weightCategory, gender, dateOfBirth, nationality, 
+        // Legacy fields for backwards compatibility
+        clubName, federationId, coachName, coachPhone, coachEmail, athleteNotes, notes, phoneNo } = req.body;
         // Support both eventId (legacy) and competitionId
         const compId = competitionId || req.body.eventId;
         if (!compId) {
@@ -110,53 +113,91 @@ async function registerForEvent(req, res) {
         if (competition.registration_end && new Date(competition.registration_end) < now) {
             return res.status(400).json({ message: 'Registration deadline has passed' });
         }
-        // Check if already registered
-        const { data: existing } = await supabase
-            .from('event_registrations')
-            .select('id')
-            .eq('user_id', userId)
-            .eq('competition_id', compId)
-            .single();
-        if (existing) {
-            return res.status(400).json({ message: 'You are already registered for this competition' });
-        }
-        // Check max participants
-        if (competition.max_participants) {
-            const { count } = await supabase
+        // Check if already registered (for team registrations only)
+        if (isTeamRegistration) {
+            const { data: existing } = await supabase
                 .from('event_registrations')
-                .select('*', { count: 'exact', head: true })
+                .select('id')
+                .eq('user_id', userId)
                 .eq('competition_id', compId)
-                .not('status', 'in', '("withdrawn","disqualified")');
-            if (count && count >= competition.max_participants) {
-                return res.status(400).json({ message: 'Competition is at full capacity' });
+                .eq('is_team_registration', true)
+                .single();
+            if (existing) {
+                return res.status(400).json({ message: 'You already have a team registered for this competition' });
+            }
+        }
+        // Validate team registration fields
+        if (isTeamRegistration) {
+            if (!teamName) {
+                return res.status(400).json({ message: 'Team name is required' });
+            }
+            if (!teamManagerName) {
+                return res.status(400).json({ message: 'Team manager name is required' });
+            }
+            if (!teamManagerPhone) {
+                return res.status(400).json({ message: 'Team manager phone is required' });
+            }
+        }
+        else {
+            // Validate individual registration fields
+            if (!gender) {
+                return res.status(400).json({ message: 'Gender is required' });
             }
         }
         // Create registration
+        const registrationData = {
+            user_id: userId,
+            competition_id: compId,
+            status: 'registered',
+            registered_at: new Date().toISOString(),
+            is_team_registration: isTeamRegistration || false,
+            registered_athletes_count: 0
+        };
+        // Team registration fields
+        if (isTeamRegistration) {
+            registrationData.club_name = teamName;
+            registrationData.team_manager_name = teamManagerName;
+            registrationData.team_manager_phone = teamManagerPhone;
+            registrationData.team_manager_email = teamManagerEmail || null;
+            registrationData.team_size = teamSize || 0;
+            registrationData.athlete_notes = notes || athleteNotes || null;
+            // Gender not required for team registration
+            registrationData.gender = null;
+        }
+        else {
+            // Individual registration fields
+            registrationData.weight_category = weightCategory || '';
+            registrationData.gender = gender;
+            registrationData.date_of_birth = dateOfBirth || null;
+            registrationData.nationality = nationality || null;
+            // Legacy fields
+            if (teamName || clubName) {
+                registrationData.club_name = teamName || clubName;
+            }
+            if (coachName) {
+                registrationData.coach_name = coachName;
+            }
+            if (phoneNo || coachPhone) {
+                registrationData.coach_phone = phoneNo || coachPhone;
+            }
+            if (notes || athleteNotes) {
+                registrationData.athlete_notes = notes || athleteNotes;
+            }
+            if (federationId)
+                registrationData.federation_id = federationId;
+            if (coachEmail)
+                registrationData.coach_email = coachEmail;
+        }
         const { data: registration, error: regError } = await supabase
             .from('event_registrations')
-            .insert([{
-                user_id: userId,
-                competition_id: compId,
-                status: 'registered',
-                weight_category: weightCategory,
-                gender,
-                date_of_birth: dateOfBirth,
-                nationality,
-                club_name: clubName,
-                federation_id: federationId,
-                coach_name: coachName,
-                coach_phone: coachPhone,
-                coach_email: coachEmail,
-                athlete_notes: athleteNotes,
-                registered_at: new Date().toISOString()
-            }])
+            .insert([registrationData])
             .select()
             .single();
         if (regError) {
             console.error('Registration error:', regError);
-            return res.status(500).json({ message: 'Failed to register' });
+            return res.status(500).json({ message: 'Failed to register', error: regError.message });
         }
-        // Update competition participant count
+        // Update competition participant count (teams count as 1 until athletes are added)
         await supabase
             .from('competitions')
             .update({ current_participants: (competition.current_participants || 0) + 1 })
@@ -204,7 +245,7 @@ async function submitPreliminaryEntry(req, res) {
         // Get registration
         const { data: registration, error: regError } = await supabase
             .from('event_registrations')
-            .select('*, competition:competitions(*)')
+            .select('*, competition:competitions(id, name, preliminary_entry_open, preliminary_entry_start, preliminary_entry_end)')
             .eq('id', id)
             .eq('user_id', userId)
             .single();
@@ -266,7 +307,7 @@ async function submitFinalEntry(req, res) {
         // Get registration
         const { data: registration, error: regError } = await supabase
             .from('event_registrations')
-            .select('*, competition:competitions(*)')
+            .select('*, competition:competitions(id, name, final_entry_open, final_entry_start, final_entry_end, require_medical_clearance)')
             .eq('id', id)
             .eq('user_id', userId)
             .single();
@@ -327,7 +368,7 @@ async function payEntryFee(req, res) {
         // Get registration
         const { data: registration, error: regError } = await supabase
             .from('event_registrations')
-            .select('*, competition:competitions(*)')
+            .select('*, competition:competitions(id, name, entry_fee)')
             .eq('id', id)
             .eq('user_id', userId)
             .single();
@@ -372,7 +413,7 @@ async function withdrawFromEvent(req, res) {
         // Get registration
         const { data: registration, error: regError } = await supabase
             .from('event_registrations')
-            .select('*, competition:competitions(*)')
+            .select('*, competition:competitions(id, name)')
             .eq('id', id)
             .eq('user_id', userId)
             .single();
@@ -617,11 +658,10 @@ async function getFinalEntries(req, res) {
         confirmed_weight_category,
         status,
         registered_at,
-        website_users(full_name),
-        wl_users(full_name)
+        website_users(name)
       `)
             .eq('competition_id', competitionId)
-            .in('status', ['final_approved', 'final_submitted'])
+            .in('status', ['final_approved', 'final_submitted', 'final_pending'])
             .order('confirmed_weight_category', { ascending: true })
             .order('entry_total', { ascending: false });
         if (error) {
@@ -632,7 +672,7 @@ async function getFinalEntries(req, res) {
         // Transform data to match frontend expectations
         const entries = (registrations || []).map((reg, index) => ({
             id: reg.id,
-            athleteName: reg.website_users?.full_name || reg.wl_users?.full_name || `Athlete ${index + 1}`,
+            athleteName: reg.website_users?.name || `Athlete ${index + 1}`,
             registrationNumber: reg.id,
             weightCategory: reg.confirmed_weight_category || reg.weight_category || 'Unknown',
             bestTotal: reg.entry_total,
@@ -683,11 +723,10 @@ async function getPreliminaryEntries(req, res) {
         coach_email,
         status,
         registered_at,
-        website_users(full_name, date_of_birth),
-        wl_users(full_name, date_of_birth)
+        website_users(name, date_of_birth)
       `)
             .eq('competition_id', competitionId)
-            .in('status', ['preliminary_approved', 'preliminary_submitted', 'registered'])
+            .in('status', ['preliminary_approved', 'preliminary_submitted', 'registered', 'preliminary_pending'])
             .order('weight_category', { ascending: true })
             .order('entry_total', { ascending: false });
         if (error) {
@@ -697,10 +736,10 @@ async function getPreliminaryEntries(req, res) {
         console.log('Found registrations:', registrations?.length);
         // Transform data to match frontend expectations
         const entries = (registrations || []).map((reg, index) => {
-            const userProfile = reg.website_users || reg.wl_users;
+            const userProfile = reg.website_users;
             return {
                 id: reg.id,
-                athleteName: userProfile?.full_name || `Athlete ${index + 1}`,
+                athleteName: userProfile?.name || `Athlete ${index + 1}`,
                 dateOfBirth: userProfile?.date_of_birth ? new Date(userProfile.date_of_birth).toLocaleDateString() : undefined,
                 registrationNumber: reg.id,
                 weightCategory: reg.weight_category || 'Unknown',
@@ -716,6 +755,177 @@ async function getPreliminaryEntries(req, res) {
     }
     catch (err) {
         console.error('Error fetching preliminary entries:', err);
+        return res.status(500).json({ message: 'Server error' });
+    }
+}
+// =====================================================
+// TEAM MANAGEMENT ENDPOINTS
+// =====================================================
+// Get team members
+async function getTeamMembers(req, res) {
+    try {
+        const userId = req.user.id;
+        const { id } = req.params; // registration ID
+        const supabase = (0, db_1.getSupabaseClient)();
+        // Verify this is the team owner
+        const { data: teamReg, error: teamError } = await supabase
+            .from('event_registrations')
+            .select('*')
+            .eq('id', id)
+            .eq('user_id', userId)
+            .eq('is_team_registration', true)
+            .single();
+        if (teamError || !teamReg) {
+            return res.status(404).json({ message: 'Team registration not found' });
+        }
+        // Get all athletes in this team
+        const { data: members, error: membersError } = await supabase
+            .from('event_registrations')
+            .select('*')
+            .eq('parent_registration_id', id)
+            .order('created_at', { ascending: true });
+        if (membersError) {
+            console.error('Error fetching team members:', membersError);
+            return res.status(500).json({ message: 'Failed to fetch team members' });
+        }
+        return res.json({ success: true, data: members || [] });
+    }
+    catch (err) {
+        console.error('Error fetching team members:', err);
+        return res.status(500).json({ message: 'Server error' });
+    }
+}
+// Add team member (during preliminary entry phase)
+async function addTeamMember(req, res) {
+    try {
+        const userId = req.user.id;
+        const { id } = req.params; // registration ID (team)
+        const { athleteName, gender, dateOfBirth, nationality, weightCategory, entryTotal, bestSnatch, bestCleanJerk } = req.body;
+        const supabase = (0, db_1.getSupabaseClient)();
+        // Verify this is the team owner and it's a team registration
+        const { data: teamReg, error: teamError } = await supabase
+            .from('event_registrations')
+            .select(`
+        *,
+        competition:competitions(
+          id,
+          name,
+          preliminary_entry_open,
+          preliminary_entry_start,
+          preliminary_entry_end
+        )
+      `)
+            .eq('id', id)
+            .eq('user_id', userId)
+            .eq('is_team_registration', true)
+            .single();
+        if (teamError || !teamReg) {
+            return res.status(404).json({ message: 'Team registration not found' });
+        }
+        // Check if preliminary entry period is open
+        const competition = teamReg.competition;
+        if (!competition.preliminary_entry_open) {
+            return res.status(400).json({ message: 'Preliminary entry period is not open yet' });
+        }
+        const now = new Date();
+        if (competition.preliminary_entry_start && new Date(competition.preliminary_entry_start) > now) {
+            return res.status(400).json({ message: 'Preliminary entry period has not started' });
+        }
+        if (competition.preliminary_entry_end && new Date(competition.preliminary_entry_end) < now) {
+            return res.status(400).json({ message: 'Preliminary entry deadline has passed' });
+        }
+        // Validate required fields
+        if (!athleteName || !gender || !weightCategory) {
+            return res.status(400).json({ message: 'Athlete name, gender, and weight category are required' });
+        }
+        // Check if team size limit reached
+        if (teamReg.team_size > 0 && teamReg.registered_athletes_count >= teamReg.team_size) {
+            return res.status(400).json({ message: 'Team size limit reached' });
+        }
+        // Create athlete registration
+        const athleteData = {
+            user_id: userId, // Same user ID as team manager
+            competition_id: teamReg.competition_id,
+            parent_registration_id: id,
+            is_team_registration: false,
+            athlete_name: athleteName,
+            gender,
+            date_of_birth: dateOfBirth || null,
+            nationality: nationality || null,
+            weight_category: weightCategory,
+            entry_total: entryTotal || null,
+            best_snatch: bestSnatch || null,
+            best_clean_jerk: bestCleanJerk || null,
+            club_name: teamReg.club_name,
+            status: 'preliminary_pending',
+            registered_at: new Date().toISOString()
+        };
+        const { data: athlete, error: athleteError } = await supabase
+            .from('event_registrations')
+            .insert([athleteData])
+            .select()
+            .single();
+        if (athleteError) {
+            console.error('Error adding team member:', athleteError);
+            return res.status(500).json({ message: 'Failed to add team member', error: athleteError.message });
+        }
+        // Update team's registered_athletes_count
+        await supabase
+            .from('event_registrations')
+            .update({ registered_athletes_count: teamReg.registered_athletes_count + 1 })
+            .eq('id', id);
+        return res.status(201).json({ success: true, data: athlete });
+    }
+    catch (err) {
+        console.error('Error adding team member:', err);
+        return res.status(500).json({ message: 'Server error' });
+    }
+}
+// Remove team member
+async function removeTeamMember(req, res) {
+    try {
+        const userId = req.user.id;
+        const { id, memberId } = req.params;
+        const supabase = (0, db_1.getSupabaseClient)();
+        // Verify this is the team owner
+        const { data: teamReg, error: teamError } = await supabase
+            .from('event_registrations')
+            .select('*')
+            .eq('id', id)
+            .eq('user_id', userId)
+            .eq('is_team_registration', true)
+            .single();
+        if (teamError || !teamReg) {
+            return res.status(404).json({ message: 'Team registration not found' });
+        }
+        // Verify the member belongs to this team
+        const { data: member, error: memberError } = await supabase
+            .from('event_registrations')
+            .select('*')
+            .eq('id', memberId)
+            .eq('parent_registration_id', id)
+            .single();
+        if (memberError || !member) {
+            return res.status(404).json({ message: 'Team member not found' });
+        }
+        // Delete the member
+        const { error: deleteError } = await supabase
+            .from('event_registrations')
+            .delete()
+            .eq('id', memberId);
+        if (deleteError) {
+            console.error('Error removing team member:', deleteError);
+            return res.status(500).json({ message: 'Failed to remove team member' });
+        }
+        // Update team's registered_athletes_count
+        await supabase
+            .from('event_registrations')
+            .update({ registered_athletes_count: Math.max(0, teamReg.registered_athletes_count - 1) })
+            .eq('id', id);
+        return res.json({ success: true, message: 'Team member removed successfully' });
+    }
+    catch (err) {
+        console.error('Error removing team member:', err);
         return res.status(500).json({ message: 'Server error' });
     }
 }
