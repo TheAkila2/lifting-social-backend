@@ -949,3 +949,35 @@ Char: p
      • Error processing Starting Strength: Status code 404
      • Error processing Elite FTS: Status code 404
      • Error processing T-Nation: Status code 404
+[INFO] 02:08:01 Restarting: /Users/akilanishan/Documents/lifting social/lifting-social-backend/src/controllers/eventRegistrations.ts has been modified
+Connected to Supabase
+Database listeners initialized
+WebSocket server initialized for live competitions
+API listening on http://localhost:5000
+WebSocket available at ws://localhost:5000
+✅ RSS cron job started (schedule: */30 * * * *)
+   Next run will fetch updates from all active RSS feeds
+[INFO] 02:08:19 Restarting: /Users/akilanishan/Documents/lifting social/lifting-social-backend/src/controllers/eventRegistrations.ts has been modified
+Connected to Supabase
+Database listeners initialized
+WebSocket server initialized for live competitions
+API listening on http://localhost:5000
+WebSocket available at ws://localhost:5000
+✅ RSS cron job started (schedule: */30 * * * *)
+   Next run will fetch updates from all active RSS feeds
+🔐 Auth middleware - checking request...
+Authorization header present: true
+Token length: 280
+Token preview: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjhjM...
+✅ Token verified successfully. User: nishanakila11@gmail.com
+🔍 Checking registration for user: 8c2ba7ba-7b8f-4c67-a85f-7c7cd3f973a4 event: 4eb8cec5-2166-4ddd-b81f-360a2aa38cb2
+📝 Registration check result: {
+  found: true,
+  error: undefined,
+  registration: {
+    id: 'aef4c902-2485-4821-aa81-6592c26b210f',
+    status: 'final_approved',
+    registered_at: '2026-02-02T20:15:06.193+00:00'
+  }
+}
+⚠️ Registration found - user already registered

@@ -337,8 +337,9 @@ export async function submitPreliminaryEntry(req: Request, res: Response) {
       return res.status(400).json({ message: 'Preliminary entry deadline has passed' })
     }
     
-    // Validate status
-    if (!['registered', 'preliminary_pending'].includes(registration.status)) {
+    // Validate status - allow resubmission if declined
+    const allowedStatuses = ['registered', 'preliminary_pending', 'preliminary_declined'];
+    if (!allowedStatuses.includes(registration.status)) {
       return res.status(400).json({ message: 'Cannot submit preliminary entry at this stage' })
     }
     
@@ -503,8 +504,9 @@ export async function submitFinalEntry(req: Request, res: Response) {
       return res.status(400).json({ message: 'Final entry deadline has passed' })
     }
     
-    // Validate status - must have approved preliminary
-    if (!['preliminary_approved', 'final_pending'].includes(registration.status)) {
+    // Validate status - must have approved preliminary, allow resubmission if declined
+    const allowedStatuses = ['preliminary_approved', 'final_pending', 'final_declined'];
+    if (!allowedStatuses.includes(registration.status)) {
       return res.status(400).json({ message: 'Preliminary entry must be approved first' })
     }
     
