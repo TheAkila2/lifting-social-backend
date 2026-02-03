@@ -430,7 +430,7 @@ export async function getPreliminaryAthletes(req: Request, res: Response) {
     // Verify user owns this registration
     const { data: registration, error: regError } = await supabase
       .from('event_registrations')
-      .select('id, user_id, club_name, gender, age_category')
+      .select('id, user_id, club_name, gender, age_category, athlete_notes')
       .eq('id', id)
       .eq('user_id', userId)
       .single()
@@ -458,7 +458,8 @@ export async function getPreliminaryAthletes(req: Request, res: Response) {
         id: registration.id,
         club_name: registration.club_name,
         gender: registration.gender,
-        age_category: registration.age_category
+        age_category: registration.age_category,
+        athlete_notes: registration.athlete_notes
       },
       athletes: athletes || []
     })
