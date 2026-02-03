@@ -10,7 +10,7 @@ exports.refreshSingleFeed = refreshSingleFeed;
 exports.getCronStatus = getCronStatus;
 const db_1 = require("../utils/db");
 const rss_1 = require("../services/rss");
-const cron_1 = require("../services/cron");
+// import { triggerRSSUpdate, getRSSCronStatus } from '../services/cron'
 /**
  * Get all RSS feeds
  */
@@ -136,18 +136,22 @@ async function deleteRSSFeed(req, res) {
  * Manually trigger RSS feed update for all feeds
  */
 async function refreshAllFeeds(req, res) {
+    // Temporarily disabled - cron service moved
+    return res.status(503).json({ message: 'RSS refresh temporarily unavailable' });
+    /*
     try {
-        const result = await (0, cron_1.triggerRSSUpdate)();
-        return res.json({
-            message: 'RSS feeds updated successfully',
-            feedsProcessed: result.totalFeeds,
-            newPosts: result.totalPosts,
-            errors: result.errors
-        });
+      const result = await triggerRSSUpdate()
+  
+      return res.json({
+        message: 'RSS feeds updated successfully',
+        feedsProcessed: result.totalFeeds,
+        newPosts: result.totalPosts,
+        errors: result.errors
+      })
+    } catch (error: any) {
+      return res.status(500).json({ message: 'Failed to refresh RSS feeds', error: error.message })
     }
-    catch (error) {
-        return res.status(500).json({ message: 'Failed to refresh RSS feeds', error: error.message });
-    }
+    */
 }
 /**
  * Manually trigger RSS feed update for a single feed
@@ -169,11 +173,14 @@ async function refreshSingleFeed(req, res) {
  * Get cron job status
  */
 async function getCronStatus(req, res) {
+    // Temporarily disabled - cron service moved
+    return res.status(503).json({ message: 'Cron status temporarily unavailable' });
+    /*
     try {
-        const status = (0, cron_1.getRSSCronStatus)();
-        return res.json(status);
+      const status = getRSSCronStatus()
+      return res.json(status)
+    } catch (error: any) {
+      return res.status(500).json({ message: 'Failed to get cron status', error: error.message })
     }
-    catch (error) {
-        return res.status(500).json({ message: 'Failed to get cron status', error: error.message });
-    }
+    */
 }

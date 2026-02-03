@@ -86,11 +86,13 @@ router.get('/api/events/:eventId/final-entries', eventRegCtrl.getFinalEntries);
 router.get('/api/registrations', auth_1.requireAuth, eventRegCtrl.getMyRegistrations);
 router.get('/api/registrations/:id', auth_1.requireAuth, eventRegCtrl.getRegistration);
 router.post('/api/registrations', auth_1.requireAuth, eventRegCtrl.registerForEvent);
+router.put('/api/registrations/:id', auth_1.requireAuth, eventRegCtrl.updateRegistration);
+router.delete('/api/registrations/:id', auth_1.requireAuth, eventRegCtrl.deleteRegistration);
 router.get('/api/registrations/check/:eventId', auth_1.requireAuth, eventRegCtrl.checkEventRegistration);
 router.post('/api/registrations/:id/preliminary', auth_1.requireAuth, eventRegCtrl.submitPreliminaryEntry);
+router.get('/api/registrations/:id/preliminary-athletes', auth_1.requireAuth, eventRegCtrl.getPreliminaryAthletes);
 router.post('/api/registrations/:id/final', auth_1.requireAuth, eventRegCtrl.submitFinalEntry);
 router.post('/api/registrations/:id/pay', auth_1.requireAuth, eventRegCtrl.payEntryFee);
-router.post('/api/registrations/:id/withdraw', auth_1.requireAuth, eventRegCtrl.withdrawFromEvent);
 // Team Management (authenticated team managers)
 router.get('/api/registrations/:id/members', auth_1.requireAuth, eventRegCtrl.getTeamMembers);
 router.post('/api/registrations/:id/members', auth_1.requireAuth, eventRegCtrl.addTeamMember);

@@ -4,7 +4,7 @@ import { createServer } from 'http'
 import routes from './routes'
 import { PORT } from './config'
 import { testConnection } from './utils/db'
-import { startRSSCronJob } from './services/cron'
+// import { startRSSCronJob } from './services/cron'
 import { initializeWebSocket } from './services/websocket'
 
 async function main() {
@@ -36,7 +36,7 @@ async function main() {
     console.log(`WebSocket available at ws://localhost:${PORT}`)
     
     // Start RSS feed cron job (every 30 minutes)
-    startRSSCronJob('*/30 * * * *')
+    // startRSSCronJob('*/30 * * * *')
   })
 }
 

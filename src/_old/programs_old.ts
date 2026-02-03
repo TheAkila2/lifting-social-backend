@@ -1,7 +1,7 @@
 import { Request, Response } from 'express'
 import { AuthRequest } from '../middleware/auth'
-import CoachModel from '../models/coach'
-import { User } from '../models/user'
+// import CoachModel from '../models/coach'
+// import { User } from '../models/user'
 
 // Get all coaching programs
 export async function getPrograms(req: Request, res: Response) {

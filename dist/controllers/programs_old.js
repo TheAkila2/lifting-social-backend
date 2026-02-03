@@ -1,7 +1,4 @@
 "use strict";
-var __importDefault = (this && this.__importDefault) || function (mod) {
-    return (mod && mod.__esModule) ? mod : { "default": mod };
-};
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.getPrograms = getPrograms;
 exports.getProgram = getProgram;
@@ -9,12 +6,12 @@ exports.enrollProgram = enrollProgram;
 exports.getEnrolledPrograms = getEnrolledPrograms;
 exports.updateProgress = updateProgress;
 exports.cancelEnrollment = cancelEnrollment;
-const coach_1 = __importDefault(require("../models/coach"));
-const user_1 = require("../models/user");
+// import CoachModel from '../models/coach'
+// import { User } from '../models/user'
 // Get all coaching programs
 async function getPrograms(req, res) {
     try {
-        const programs = await coach_1.default.find({ verified: true });
+        const programs = await CoachModel.find({ verified: true });
         res.json(programs);
     }
     catch (err) {
@@ -25,7 +22,7 @@ async function getPrograms(req, res) {
 // Get single program
 async function getProgram(req, res) {
     try {
-        const program = await coach_1.default.findById(req.params.id);
+        const program = await CoachModel.findById(req.params.id);
         if (!program) {
             return res.status(404).json({ message: 'Program not found' });
         }
@@ -44,12 +41,12 @@ async function enrollProgram(req, res) {
             return res.status(400).json({ message: 'Program ID is required' });
         }
         // Check if program exists
-        const program = await coach_1.default.findById(programId);
+        const program = await CoachModel.findById(programId);
         if (!program) {
             return res.status(404).json({ message: 'Program not found' });
         }
         // Get user
-        const user = await user_1.User.findById(req.user.id);
+        const user = await User.findById(req.user.id);
         if (!user) {
             return res.status(404).json({ message: 'User not found' });
         }
@@ -87,7 +84,7 @@ async function enrollProgram(req, res) {
 // Get user's enrolled programs
 async function getEnrolledPrograms(req, res) {
     try {
-        const user = await user_1.User.findById(req.user.id).populate('enrolledPrograms.programId');
+        const user = await User.findById(req.user.id).populate('enrolledPrograms.programId');
         if (!user) {
             return res.status(404).json({ message: 'User not found' });
         }
@@ -108,7 +105,7 @@ async function updateProgress(req, res) {
         if (progress < 0 || progress > 100) {
             return res.status(400).json({ message: 'Progress must be between 0 and 100' });
         }
-        const user = await user_1.User.findById(req.user.id);
+        const user = await User.findById(req.user.id);
         if (!user) {
             return res.status(404).json({ message: 'User not found' });
         }
@@ -138,7 +135,7 @@ async function cancelEnrollment(req, res) {
         if (!programId) {
             return res.status(400).json({ message: 'Program ID is required' });
         }
-        const user = await user_1.User.findById(req.user.id);
+        const user = await User.findById(req.user.id);
         if (!user) {
             return res.status(404).json({ message: 'User not found' });
         }

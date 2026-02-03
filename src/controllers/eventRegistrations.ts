@@ -852,9 +852,10 @@ export async function getFinalEntries(req: Request, res: Response) {
         snatch_opener,
         cnj_opener,
         confirmed_weight_category,
+        coach_name,
         status,
         registered_at,
-        website_users(name)
+        website_users(name, date_of_birth)
       `)
       .eq('competition_id', competitionId)
       .in('status', ['final_approved', 'final_submitted', 'final_pending'])
@@ -869,16 +870,19 @@ export async function getFinalEntries(req: Request, res: Response) {
     console.log('Found registrations:', registrations?.length)
     
     // Transform data to match frontend expectations
-    const entries = (registrations || []).map((reg: any, index: number) => ({
-      id: reg.id,
-      athleteName: reg.website_users?.name || `Athlete ${index + 1}`,
-      registrationNumber: reg.id,
-      weightCategory: reg.confirmed_weight_category || reg.weight_category || 'Unknown',
-      bestTotal: reg.entry_total,
-      snatchOpener: reg.snatch_opener || 0,
-      cnjOpener: reg.cnj_opener || 0,
-      signature: undefined // For manual signature field in print
-    }))
+    const entries = (registrations || []).map((reg: any, index: number) => {
+      const userProfile = reg.website_users
+      return {
+        id: reg.id,
+        athleteName: userProfile?.name || `Athlete ${index + 1}`,
+        dateOfBirth: userProfile?.date_of_birth ? new Date(userProfile.date_of_birth).toLocaleDateString() : undefined,
+        registrationNumber: reg.id,
+        weightCategory: reg.confirmed_weight_category || reg.weight_category || 'Unknown',
+        bestTotal: reg.entry_total,
+        coachName: reg.coach_name || undefined,
+        gender: reg.gender
+      }
+    })
     
     console.log('Returning entries:', entries.length)
     return res.json(entries)
