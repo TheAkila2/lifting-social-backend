@@ -350,25 +350,29 @@ export async function submitPreliminaryEntry(req: Request, res: Response) {
       .delete()
       .eq('registration_id', id)
     
-    // Update registration
+    // Update registration - preserve existing fields where not provided
+    const updateData: any = {
+      status: 'preliminary_pending',
+      preliminary_submitted_at: new Date().toISOString()
+    }
+    
+    // Only update fields if provided (don't overwrite with null/undefined)
+    if (weightCategory) updateData.weight_category = weightCategory
+    if (entryTotal) updateData.entry_total = entryTotal
+    if (bestSnatch) updateData.best_snatch = bestSnatch
+    if (bestCleanJerk) updateData.best_clean_jerk = bestCleanJerk
+    if (clubName) updateData.club_name = clubName
+    if (federationId) updateData.federation_id = federationId
+    if (coachName) updateData.coach_name = coachName
+    if (coachPhone) updateData.coach_phone = coachPhone
+    if (coachEmail) updateData.coach_email = coachEmail
+    if (gender) updateData.gender = gender
+    if (telephone) updateData.team_manager_phone = telephone
+    if (address) updateData.athlete_notes = address
+    
     const { data: updated, error: updateError } = await supabase
       .from('event_registrations')
-      .update({
-        status: 'preliminary_pending',
-        weight_category: weightCategory,
-        entry_total: entryTotal,
-        best_snatch: bestSnatch,
-        best_clean_jerk: bestCleanJerk,
-        club_name: clubName,
-        federation_id: federationId,
-        coach_name: coachName,
-        coach_phone: coachPhone,
-        coach_email: coachEmail,
-        gender: gender,
-        team_manager_phone: telephone,
-        athlete_notes: address, // Store address in athlete_notes field
-        preliminary_submitted_at: new Date().toISOString()
-      })
+      .update(updateData)
       .eq('id', id)
       .select()
       .single()
