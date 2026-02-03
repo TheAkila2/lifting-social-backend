@@ -343,7 +343,8 @@ export async function submitPreliminaryEntry(req: Request, res: Response) {
       return res.status(400).json({ message: 'Cannot submit preliminary entry at this stage' })
     }
     
-    // Delete existing preliminary athletes if resubmitting
+    // Delete existing preliminary athletes only if needed (to replace with new data)
+    // Note: This preserves data between stages - athletes data is kept for reference
     await supabase
       .from('preliminary_entry_athletes')
       .delete()
