@@ -366,6 +366,7 @@ export async function submitPreliminaryEntry(req: Request, res: Response) {
         coach_email: coachEmail,
         gender: gender,
         team_manager_phone: telephone,
+        athlete_notes: address, // Store address in athlete_notes field
         preliminary_submitted_at: new Date().toISOString()
       })
       .eq('id', id)
