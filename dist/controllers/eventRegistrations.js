@@ -467,27 +467,27 @@ async function submitFinalEntry(req, res) {
             console.error('Error updating registration:', updateError);
             return res.status(500).json({ message: 'Failed to submit final entry' });
         }
-        // Update athletes with bodyweight if provided
+        // Update athletes with weight category and best total
         if (athletes && athletes.length > 0) {
-            console.log(`📝 Updating ${athletes.length} athletes with bodyweight`);
+            console.log(`📝 Updating ${athletes.length} athletes with weight category and best total`);
             for (const athlete of athletes) {
-                if (athlete.bodyweight) {
-                    const { error: athleteError } = await supabase
-                        .from('preliminary_entry_athletes')
-                        .update({
-                        bodyweight: athlete.bodyweight
-                    })
-                        .eq('registration_id', id)
-                        .eq('competitor_number', athlete.competitor_number);
-                    if (athleteError) {
-                        console.error('Error updating athlete bodyweight:', athleteError);
-                    }
-                    else {
-                        console.log(`✅ Updated athlete ${athlete.competitor_number} bodyweight`);
-                    }
+                const { error: athleteError } = await supabase
+                    .from('preliminary_entry_athletes')
+                    .update({
+                    weight_category: athlete.weight_category,
+                    best_total: athlete.best_total
+                })
+                    .eq('registration_id', id)
+                    .eq('competitor_number', athlete.competitor_number);
+                if (athleteError) {
+                    console.error('Error updating athlete:', athleteError);
+                }
+                else {
+                    console.log(`✅ Updated athlete ${athlete.competitor_number}`);
                 }
             }
         }
+        console.log('✅ Final entry submitted successfully');
         // Get updated registration
         const { data: updated, error: fetchError } = await supabase
             .from('event_registrations')
