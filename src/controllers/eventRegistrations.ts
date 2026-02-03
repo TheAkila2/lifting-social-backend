@@ -527,8 +527,14 @@ export async function submitFinalEntry(req: Request, res: Response) {
     // Update athletes with weight category and best total
     if (athletes && athletes.length > 0) {
       console.log(`📝 Updating ${athletes.length} athletes with weight category and best total`)
+      console.log('📝 Athletes data:', JSON.stringify(athletes, null, 2))
       
       for (const athlete of athletes) {
+        console.log(`📝 Updating athlete ${athlete.competitor_number}:`, {
+          weight_category: athlete.weight_category,
+          best_total: athlete.best_total
+        })
+        
         const { error: athleteError } = await supabase
           .from('preliminary_entry_athletes')
           .update({
@@ -539,9 +545,9 @@ export async function submitFinalEntry(req: Request, res: Response) {
           .eq('competitor_number', athlete.competitor_number)
         
         if (athleteError) {
-          console.error('Error updating athlete:', athleteError)
+          console.error('❌ Error updating athlete:', athleteError)
         } else {
-          console.log(`✅ Updated athlete ${athlete.competitor_number}`)
+          console.log(`✅ Updated athlete ${athlete.competitor_number} successfully`)
         }
       }
     }
