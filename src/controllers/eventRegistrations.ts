@@ -524,25 +524,25 @@ export async function submitFinalEntry(req: Request, res: Response) {
       return res.status(500).json({ message: 'Failed to submit final entry' })
     }
     
-    // Update athletes with opening attempts
+    // Update athletes with bodyweight if provided
     if (athletes && athletes.length > 0) {
-      console.log(`📝 Updating ${athletes.length} athletes with opening attempts`)
+      console.log(`📝 Updating ${athletes.length} athletes with bodyweight`)
       
       for (const athlete of athletes) {
-        const { error: athleteError } = await supabase
-          .from('preliminary_entry_athletes')
-          .update({
-            bodyweight: athlete.bodyweight,
-            snatch_opener: athlete.snatch_opener,
-            cnj_opener: athlete.cnj_opener
-          })
-          .eq('registration_id', id)
-          .eq('competitor_number', athlete.competitor_number)
-        
-        if (athleteError) {
-          console.error('Error updating athlete:', athleteError)
-        } else {
-          console.log(`✅ Updated athlete ${athlete.competitor_number}`)
+        if (athlete.bodyweight) {
+          const { error: athleteError } = await supabase
+            .from('preliminary_entry_athletes')
+            .update({
+              bodyweight: athlete.bodyweight
+            })
+            .eq('registration_id', id)
+            .eq('competitor_number', athlete.competitor_number)
+          
+          if (athleteError) {
+            console.error('Error updating athlete bodyweight:', athleteError)
+          } else {
+            console.log(`✅ Updated athlete ${athlete.competitor_number} bodyweight`)
+          }
         }
       }
     }
