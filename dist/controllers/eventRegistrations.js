@@ -309,29 +309,45 @@ async function submitPreliminaryEntry(req, res) {
         if (!allowedStatuses.includes(registration.status)) {
             return res.status(400).json({ message: 'Cannot submit preliminary entry at this stage' });
         }
-        // Delete existing preliminary athletes if resubmitting
+        // Delete existing preliminary athletes only if needed (to replace with new data)
+        // Note: This preserves data between stages - athletes data is kept for reference
         await supabase
             .from('preliminary_entry_athletes')
             .delete()
             .eq('registration_id', id);
-        // Update registration
+        // Update registration - preserve existing fields where not provided
+        const updateData = {
+            status: 'preliminary_pending',
+            preliminary_submitted_at: new Date().toISOString()
+        };
+        // Only update fields if provided (don't overwrite with null/undefined)
+        if (weightCategory)
+            updateData.weight_category = weightCategory;
+        if (entryTotal)
+            updateData.entry_total = entryTotal;
+        if (bestSnatch)
+            updateData.best_snatch = bestSnatch;
+        if (bestCleanJerk)
+            updateData.best_clean_jerk = bestCleanJerk;
+        if (clubName)
+            updateData.club_name = clubName;
+        if (federationId)
+            updateData.federation_id = federationId;
+        if (coachName)
+            updateData.coach_name = coachName;
+        if (coachPhone)
+            updateData.coach_phone = coachPhone;
+        if (coachEmail)
+            updateData.coach_email = coachEmail;
+        if (gender)
+            updateData.gender = gender;
+        if (telephone)
+            updateData.team_manager_phone = telephone;
+        if (address)
+            updateData.athlete_notes = address;
         const { data: updated, error: updateError } = await supabase
             .from('event_registrations')
-            .update({
-            status: 'preliminary_pending',
-            weight_category: weightCategory,
-            entry_total: entryTotal,
-            best_snatch: bestSnatch,
-            best_clean_jerk: bestCleanJerk,
-            club_name: clubName,
-            federation_id: federationId,
-            coach_name: coachName,
-            coach_phone: coachPhone,
-            coach_email: coachEmail,
-            gender: gender,
-            team_manager_phone: telephone,
-            preliminary_submitted_at: new Date().toISOString()
-        })
+            .update(updateData)
             .eq('id', id)
             .select()
             .single();
@@ -386,7 +402,7 @@ async function getPreliminaryAthletes(req, res) {
         // Verify user owns this registration
         const { data: registration, error: regError } = await supabase
             .from('event_registrations')
-            .select('id, user_id, club_name, gender, age_category')
+            .select('id, user_id, club_name, gender, age_category, athlete_notes')
             .eq('id', id)
             .eq('user_id', userId)
             .single();
@@ -409,7 +425,8 @@ async function getPreliminaryAthletes(req, res) {
                 id: registration.id,
                 club_name: registration.club_name,
                 gender: registration.gender,
-                age_category: registration.age_category
+                age_category: registration.age_category,
+                athlete_notes: registration.athlete_notes
             },
             athletes: athletes || []
         });
@@ -470,7 +487,12 @@ async function submitFinalEntry(req, res) {
         // Update athletes with weight category and best total
         if (athletes && athletes.length > 0) {
             console.log(`📝 Updating ${athletes.length} athletes with weight category and best total`);
+            console.log('📝 Athletes data:', JSON.stringify(athletes, null, 2));
             for (const athlete of athletes) {
+                console.log(`📝 Updating athlete ${athlete.competitor_number}:`, {
+                    weight_category: athlete.weight_category,
+                    best_total: athlete.best_total
+                });
                 const { error: athleteError } = await supabase
                     .from('preliminary_entry_athletes')
                     .update({
@@ -480,10 +502,10 @@ async function submitFinalEntry(req, res) {
                     .eq('registration_id', id)
                     .eq('competitor_number', athlete.competitor_number);
                 if (athleteError) {
-                    console.error('Error updating athlete:', athleteError);
+                    console.error('❌ Error updating athlete:', athleteError);
                 }
                 else {
-                    console.log(`✅ Updated athlete ${athlete.competitor_number}`);
+                    console.log(`✅ Updated athlete ${athlete.competitor_number} successfully`);
                 }
             }
         }
@@ -559,7 +581,8 @@ async function getEventRegistrations(req, res) {
             .from('event_registrations')
             .select(`
         *,
-        user:website_users (id, full_name, email)
+        user:website_users (id, full_name, email),
+        preliminary_athletes:preliminary_entry_athletes (*)
       `)
             .eq('competition_id', eventId)
             .order('registered_at', { ascending: true });

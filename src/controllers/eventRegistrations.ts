@@ -643,7 +643,8 @@ export async function getEventRegistrations(req: Request, res: Response) {
       .from('event_registrations')
       .select(`
         *,
-        user:website_users (id, full_name, email)
+        user:website_users (id, full_name, email),
+        preliminary_athletes:preliminary_entry_athletes (*)
       `)
       .eq('competition_id', eventId)
       .order('registered_at', { ascending: true })
