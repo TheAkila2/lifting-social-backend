@@ -95,6 +95,7 @@ router.get('/api/health', (_req, res) => res.json({ ok: true, now: Date.now() })
 
 // Stats (public endpoint)
 router.get('/api/stats', statsCtrl.getStats)
+router.get('/api/admin/stats/shop', requireAdmin, statsCtrl.getShopStats)
 
 // Uploads (authenticated users can upload images)
 router.post('/api/uploads', requireAuth, uploadsCtrl.uploadMiddleware, uploadsCtrl.uploadHandler)
@@ -137,6 +138,11 @@ router.get('/api/reviews/check/:productId', reviewsCtrl.checkUserReview)
 // Orders (admin)
 router.get('/api/admin/orders', requireAdmin, ordersCtrl.getAllOrders)
 router.put('/api/admin/orders/:id/status', requireAdmin, ordersCtrl.updateOrderStatus)
+
+// Reviews (admin)
+router.get('/api/admin/reviews', requireAdmin, reviewsCtrl.getAllReviews)
+router.delete('/api/admin/reviews/:reviewId', requireAdmin, reviewsCtrl.adminDeleteReview)
+router.get('/api/admin/reviews/stats', requireAdmin, reviewsCtrl.getReviewStats)
 
 // Programs (public reads, authenticated users can enroll)
 router.get('/api/programs', programsCtrl.getPrograms)

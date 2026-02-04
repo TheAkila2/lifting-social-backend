@@ -294,3 +294,132 @@ export async function checkUserReview(req: Request, res: Response) {
     res.status(500).json({ error: 'Internal server error' })
   }
 }
+
+// Admin: Get all reviews with filters
+export async function getAllReviews(req: AuthRequest, res: Response) {
+  try {
+    const { rating, productId } = req.query
+    const supabase = getSupabaseClient()
+
+    let query = supabase
+      .from('reviews')
+      .select(`
+        *,
+        products (
+          name,
+          slug,
+          image
+        )
+      `)
+      .order('created_at', { ascending: false })
+
+    if (rating) {
+      query = query.eq('rating', parseInt(rating as string))
+    }
+
+    if (productId) {
+      query = query.eq('product_id', productId)
+    }
+
+    const { data: reviews, error } = await query
+
+    if (error) {
+      console.error('Error fetching all reviews:', error)
+      return res.status(500).json({ error: 'Failed to fetch reviews' })
+    }
+
+    res.json(reviews || [])
+  } catch (error) {
+    console.error('Error in getAllReviews:', error)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+}
+
+// Admin: Delete any review
+export async function adminDeleteReview(req: AuthRequest, res: Response) {
+  try {
+    const reviewId = req.params.reviewId
+    const supabase = getSupabaseClient()
+
+    const { error } = await supabase
+      .from('reviews')
+      .delete()
+      .eq('id', reviewId)
+
+    if (error) {
+      console.error('Error deleting review:', error)
+      return res.status(500).json({ error: 'Failed to delete review' })
+    }
+
+    res.json({ message: 'Review deleted successfully' })
+  } catch (error) {
+    console.error('Error in adminDeleteReview:', error)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+}
+
+// Admin: Get review statistics
+export async function getReviewStats(req: AuthRequest, res: Response) {
+  try {
+    const supabase = getSupabaseClient()
+
+    // Get total reviews count
+    const { count: totalReviews, error: countError } = await supabase
+      .from('reviews')
+      .select('*', { count: 'exact', head: true })
+
+    if (countError) {
+      console.error('Error counting reviews:', countError)
+      return res.status(500).json({ error: 'Failed to count reviews' })
+    }
+
+    // Get average rating
+    const { data: avgData, error: avgError } = await supabase
+      .from('reviews')
+      .select('rating')
+
+    if (avgError) {
+      console.error('Error calculating average:', avgError)
+      return res.status(500).json({ error: 'Failed to calculate average' })
+    }
+
+    let averageRating = 0
+    if (avgData && avgData.length > 0) {
+      const sum = avgData.reduce((acc, review) => acc + review.rating, 0)
+      averageRating = sum / avgData.length
+    }
+
+    // Get rating distribution
+    const { data: ratingData, error: ratingError } = await supabase
+      .from('reviews')
+      .select('rating')
+
+    if (ratingError) {
+      console.error('Error fetching ratings:', ratingError)
+      return res.status(500).json({ error: 'Failed to fetch ratings' })
+    }
+
+    const ratingDistribution = {
+      5: 0,
+      4: 0,
+      3: 0,
+      2: 0,
+      1: 0
+    }
+
+    if (ratingData) {
+      ratingData.forEach(review => {
+        ratingDistribution[review.rating as keyof typeof ratingDistribution]++
+      })
+    }
+
+    res.json({
+      totalReviews: totalReviews || 0,
+      averageRating: Math.round(averageRating * 10) / 10,
+      ratingDistribution
+    })
+  } catch (error) {
+    console.error('Error in getReviewStats:', error)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+}
