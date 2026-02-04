@@ -153,3 +153,33 @@ export async function deleteProduct(req: Request, res: Response) {
     return res.status(500).json({ message: 'Server error', error: String(err) })
   }
 }
+
+export async function searchProducts(req: Request, res: Response) {
+  try {
+    const { q } = req.query
+    
+    if (!q || typeof q !== 'string') {
+      return res.status(400).json({ message: 'Search query is required' })
+    }
+
+    const searchTerm = q.toLowerCase().trim()
+    const supabase = getSupabaseClient()
+    
+    // Search in name, description, and category
+    const { data: products, error } = await supabase
+      .from('products')
+      .select('*')
+      .or(`name.ilike.%${searchTerm}%,description.ilike.%${searchTerm}%,category.ilike.%${searchTerm}%`)
+      .limit(20)
+    
+    if (error) {
+      console.error('Search error:', error)
+      throw error
+    }
+    
+    return res.json(products || [])
+  } catch (err) {
+    console.error('Search error:', err)
+    return res.status(500).json({ message: 'Server error' })
+  }
+}

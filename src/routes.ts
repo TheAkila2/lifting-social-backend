@@ -26,6 +26,7 @@ router.post('/api/auth/google/callback', authCtrl.googleCallback)
 
 // Products (public reads, admin-only writes)
 router.get('/api/products', productsCtrl.listProducts)
+router.get('/api/products/search', productsCtrl.searchProducts)
 router.get('/api/products/:id', productsCtrl.getProduct)
 router.post('/api/products', requireAdmin, productsCtrl.createProduct)
 router.put('/api/products/:id', requireAdmin, productsCtrl.updateProduct)
