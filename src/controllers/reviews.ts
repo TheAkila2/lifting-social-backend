@@ -9,16 +9,10 @@ export async function getProductReviews(req: Request, res: Response) {
     const { productId } = req.params
     const { sortBy = 'recent', rating } = req.query
 
+    // First, try to get reviews with user join
     let query = supabase
       .from('reviews')
-      .select(`
-        *,
-        users:user_id (
-          id,
-          full_name,
-          email
-        )
-      `)
+      .select('*')
       .eq('product_id', productId)
 
     // Filter by rating if specified
@@ -37,14 +31,31 @@ export async function getProductReviews(req: Request, res: Response) {
       query = query.order('rating', { ascending: true })
     }
 
-    const { data, error } = await query
+    const { data: reviews, error } = await query
 
     if (error) {
       console.error('Error fetching reviews:', error)
       return res.status(500).json({ error: 'Failed to fetch reviews' })
     }
 
-    res.json(data || [])
+    // Fetch user information separately if reviews exist
+    if (reviews && reviews.length > 0) {
+      const userIds = [...new Set(reviews.map(r => r.user_id))]
+      const { data: users } = await supabase
+        .from('users')
+        .select('id, name, email')
+        .in('id', userIds)
+
+      // Map users to reviews
+      const reviewsWithUsers = reviews.map(review => ({
+        ...review,
+        users: users?.find(u => u.id === review.user_id) || { id: review.user_id, name: 'Anonymous', email: '' }
+      }))
+
+      return res.json(reviewsWithUsers)
+    }
+
+    res.json(reviews || [])
   } catch (error) {
     console.error('Error in getProductReviews:', error)
     res.status(500).json({ error: 'Internal server error' })
@@ -165,7 +176,19 @@ export async function createReview(req: Request, res: Response) {
 
     if (error) {
       console.error('Error creating review:', error)
-      return res.status(500).json({ error: 'Failed to create review' })
+      console.error('Error details:', JSON.stringify(error, null, 2))
+      console.error('User ID:', user.id)
+      console.error('Product ID:', productId)
+      
+      // Check if it's a foreign key constraint error
+      if (error.code === '23503') {
+        return res.status(400).json({ error: 'Invalid user or product reference' })
+      }
+      // Check if table doesn't exist
+      if (error.code === '42P01') {
+        return res.status(500).json({ error: 'Reviews table not found. Please run database migrations.' })
+      }
+      return res.status(500).json({ error: 'Failed to create review', details: error.message })
     }
 
     res.status(201).json(data)
