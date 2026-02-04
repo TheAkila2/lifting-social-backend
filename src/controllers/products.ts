@@ -183,3 +183,50 @@ export async function searchProducts(req: Request, res: Response) {
     return res.status(500).json({ message: 'Server error' })
   }
 }
+
+/**
+ * Get related products based on category
+ * Excludes the current product and returns random products from same category
+ */
+export async function getRelatedProducts(req: Request, res: Response) {
+  try {
+    const { productId } = req.params
+    const limit = parseInt(req.query.limit as string) || 6
+    
+    const supabase = getSupabaseClient()
+    
+    // First, get the current product to know its category
+    const { data: currentProduct, error: productError } = await supabase
+      .from('products')
+      .select('category')
+      .eq('id', productId)
+      .single()
+    
+    if (productError || !currentProduct) {
+      return res.status(404).json({ message: 'Product not found' })
+    }
+    
+    // Get related products from same category, excluding current product
+    const { data: relatedProducts, error: relatedError } = await supabase
+      .from('products')
+      .select('*')
+      .eq('category', currentProduct.category)
+      .neq('id', productId)
+      .eq('in_stock', true)
+      .limit(limit * 2) // Get more than needed for randomization
+    
+    if (relatedError) {
+      console.error('Related products error:', relatedError)
+      throw relatedError
+    }
+    
+    // Shuffle and limit the results
+    const shuffled = (relatedProducts || []).sort(() => Math.random() - 0.5)
+    const limited = shuffled.slice(0, limit)
+    
+    return res.json(limited)
+  } catch (err) {
+    console.error('Related products error:', err)
+    return res.status(500).json({ message: 'Server error' })
+  }
+}

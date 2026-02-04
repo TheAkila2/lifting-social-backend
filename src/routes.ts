@@ -15,6 +15,8 @@ import * as chatCtrl from './controllers/chat'
 import * as rssCtrl from './controllers/rss'
 import * as eventRegCtrl from './controllers/eventRegistrations'
 import * as wlSystemCtrl from './controllers/wlSystemSync'
+import * as wishlistCtrl from './controllers/wishlist'
+import * as reviewsCtrl from './controllers/reviews'
 import { requireAuth, requireAdmin } from './middleware/auth'
 
 const router = Router()
@@ -28,6 +30,7 @@ router.post('/api/auth/google/callback', authCtrl.googleCallback)
 router.get('/api/products', productsCtrl.listProducts)
 router.get('/api/products/search', productsCtrl.searchProducts)
 router.get('/api/products/:id', productsCtrl.getProduct)
+router.get('/api/products/:productId/related', productsCtrl.getRelatedProducts)
 router.post('/api/products', requireAdmin, productsCtrl.createProduct)
 router.put('/api/products/:id', requireAdmin, productsCtrl.updateProduct)
 router.delete('/api/products/:id', requireAdmin, productsCtrl.deleteProduct)
@@ -116,6 +119,20 @@ router.get('/api/orders', requireAuth, ordersCtrl.getUserOrders)
 router.get('/api/orders/:id', requireAuth, ordersCtrl.getOrder)
 router.post('/api/orders/:id/reorder', requireAuth, ordersCtrl.reorder)
 router.post('/api/orders/:id/cancel', requireAuth, ordersCtrl.cancelOrder)
+
+// Wishlist (authenticated users)
+router.get('/api/wishlist', requireAuth, wishlistCtrl.getWishlist)
+router.post('/api/wishlist', requireAuth, wishlistCtrl.addToWishlist)
+router.delete('/api/wishlist/:productId', requireAuth, wishlistCtrl.removeFromWishlist)
+router.get('/api/wishlist/check/:productId', wishlistCtrl.checkWishlistStatus)
+
+// Reviews (public reads, authenticated writes)
+router.get('/api/reviews/product/:productId', reviewsCtrl.getProductReviews)
+router.get('/api/reviews/product/:productId/stats', reviewsCtrl.getProductReviewStats)
+router.post('/api/reviews', requireAuth, reviewsCtrl.createReview)
+router.put('/api/reviews/:reviewId', requireAuth, reviewsCtrl.updateReview)
+router.delete('/api/reviews/:reviewId', requireAuth, reviewsCtrl.deleteReview)
+router.get('/api/reviews/check/:productId', reviewsCtrl.checkUserReview)
 
 // Orders (admin)
 router.get('/api/admin/orders', requireAdmin, ordersCtrl.getAllOrders)

@@ -1,0 +1,296 @@
+import { Request, Response } from 'express'
+import { supabase } from '../lib/supabase'
+
+/**
+ * Get all reviews for a specific product with user information
+ */
+export async function getProductReviews(req: Request, res: Response) {
+  try {
+    const { productId } = req.params
+    const { sortBy = 'recent', rating } = req.query
+
+    let query = supabase
+      .from('reviews')
+      .select(`
+        *,
+        users:user_id (
+          id,
+          full_name,
+          email
+        )
+      `)
+      .eq('product_id', productId)
+
+    // Filter by rating if specified
+    if (rating) {
+      query = query.eq('rating', parseInt(rating as string))
+    }
+
+    // Sort reviews
+    if (sortBy === 'recent') {
+      query = query.order('created_at', { ascending: false })
+    } else if (sortBy === 'helpful') {
+      query = query.order('helpful_count', { ascending: false })
+    } else if (sortBy === 'rating_high') {
+      query = query.order('rating', { ascending: false })
+    } else if (sortBy === 'rating_low') {
+      query = query.order('rating', { ascending: true })
+    }
+
+    const { data, error } = await query
+
+    if (error) {
+      console.error('Error fetching reviews:', error)
+      return res.status(500).json({ error: 'Failed to fetch reviews' })
+    }
+
+    res.json(data || [])
+  } catch (error) {
+    console.error('Error in getProductReviews:', error)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+}
+
+/**
+ * Get review statistics for a product (average rating, count by stars)
+ */
+export async function getProductReviewStats(req: Request, res: Response) {
+  try {
+    const { productId } = req.params
+
+    const { data: reviews, error } = await supabase
+      .from('reviews')
+      .select('rating')
+      .eq('product_id', productId)
+
+    if (error) {
+      console.error('Error fetching review stats:', error)
+      return res.status(500).json({ error: 'Failed to fetch review stats' })
+    }
+
+    const totalReviews = reviews?.length || 0
+    
+    if (totalReviews === 0) {
+      return res.json({
+        averageRating: 0,
+        totalReviews: 0,
+        ratingDistribution: {
+          5: 0,
+          4: 0,
+          3: 0,
+          2: 0,
+          1: 0
+        }
+      })
+    }
+
+    // Calculate average rating
+    const sumRatings = reviews.reduce((sum, review) => sum + review.rating, 0)
+    const averageRating = parseFloat((sumRatings / totalReviews).toFixed(1))
+
+    // Calculate rating distribution
+    const ratingDistribution = {
+      5: reviews.filter(r => r.rating === 5).length,
+      4: reviews.filter(r => r.rating === 4).length,
+      3: reviews.filter(r => r.rating === 3).length,
+      2: reviews.filter(r => r.rating === 2).length,
+      1: reviews.filter(r => r.rating === 1).length
+    }
+
+    res.json({
+      averageRating,
+      totalReviews,
+      ratingDistribution
+    })
+  } catch (error) {
+    console.error('Error in getProductReviewStats:', error)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+}
+
+/**
+ * Create a new review (authenticated users only)
+ */
+export async function createReview(req: Request, res: Response) {
+  try {
+    const user = (req as any).user
+    if (!user) {
+      return res.status(401).json({ error: 'Authentication required' })
+    }
+
+    const { productId, rating, title, comment } = req.body
+
+    // Validation
+    if (!productId || !rating || !title || !comment) {
+      return res.status(400).json({ error: 'Product ID, rating, title, and comment are required' })
+    }
+
+    if (rating < 1 || rating > 5) {
+      return res.status(400).json({ error: 'Rating must be between 1 and 5' })
+    }
+
+    if (title.length < 3 || title.length > 100) {
+      return res.status(400).json({ error: 'Title must be between 3 and 100 characters' })
+    }
+
+    if (comment.length < 10 || comment.length > 1000) {
+      return res.status(400).json({ error: 'Comment must be between 10 and 1000 characters' })
+    }
+
+    // Check if user already reviewed this product
+    const { data: existingReview } = await supabase
+      .from('reviews')
+      .select('id')
+      .eq('user_id', user.id)
+      .eq('product_id', productId)
+      .single()
+
+    if (existingReview) {
+      return res.status(400).json({ error: 'You have already reviewed this product' })
+    }
+
+    // Create review
+    const { data, error } = await supabase
+      .from('reviews')
+      .insert({
+        product_id: productId,
+        user_id: user.id,
+        rating: parseInt(rating),
+        title: title.trim(),
+        comment: comment.trim(),
+        verified_purchase: false // TODO: Check if user actually purchased this product
+      })
+      .select()
+      .single()
+
+    if (error) {
+      console.error('Error creating review:', error)
+      return res.status(500).json({ error: 'Failed to create review' })
+    }
+
+    res.status(201).json(data)
+  } catch (error) {
+    console.error('Error in createReview:', error)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+}
+
+/**
+ * Update an existing review (user can only update their own)
+ */
+export async function updateReview(req: Request, res: Response) {
+  try {
+    const user = (req as any).user
+    if (!user) {
+      return res.status(401).json({ error: 'Authentication required' })
+    }
+
+    const { reviewId } = req.params
+    const { rating, title, comment } = req.body
+
+    // Validation
+    if (rating && (rating < 1 || rating > 5)) {
+      return res.status(400).json({ error: 'Rating must be between 1 and 5' })
+    }
+
+    if (title && (title.length < 3 || title.length > 100)) {
+      return res.status(400).json({ error: 'Title must be between 3 and 100 characters' })
+    }
+
+    if (comment && (comment.length < 10 || comment.length > 1000)) {
+      return res.status(400).json({ error: 'Comment must be between 10 and 1000 characters' })
+    }
+
+    // Update review (RLS policy ensures user can only update their own)
+    const updateData: any = {}
+    if (rating) updateData.rating = parseInt(rating)
+    if (title) updateData.title = title.trim()
+    if (comment) updateData.comment = comment.trim()
+
+    const { data, error } = await supabase
+      .from('reviews')
+      .update(updateData)
+      .eq('id', reviewId)
+      .eq('user_id', user.id)
+      .select()
+      .single()
+
+    if (error) {
+      console.error('Error updating review:', error)
+      return res.status(500).json({ error: 'Failed to update review' })
+    }
+
+    if (!data) {
+      return res.status(404).json({ error: 'Review not found or unauthorized' })
+    }
+
+    res.json(data)
+  } catch (error) {
+    console.error('Error in updateReview:', error)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+}
+
+/**
+ * Delete a review (user can only delete their own)
+ */
+export async function deleteReview(req: Request, res: Response) {
+  try {
+    const user = (req as any).user
+    if (!user) {
+      return res.status(401).json({ error: 'Authentication required' })
+    }
+
+    const { reviewId } = req.params
+
+    const { error } = await supabase
+      .from('reviews')
+      .delete()
+      .eq('id', reviewId)
+      .eq('user_id', user.id)
+
+    if (error) {
+      console.error('Error deleting review:', error)
+      return res.status(500).json({ error: 'Failed to delete review' })
+    }
+
+    res.json({ success: true, message: 'Review deleted successfully' })
+  } catch (error) {
+    console.error('Error in deleteReview:', error)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+}
+
+/**
+ * Check if user has reviewed a product
+ */
+export async function checkUserReview(req: Request, res: Response) {
+  try {
+    const user = (req as any).user
+    if (!user) {
+      return res.json({ hasReviewed: false })
+    }
+
+    const { productId } = req.params
+
+    const { data, error } = await supabase
+      .from('reviews')
+      .select('*')
+      .eq('user_id', user.id)
+      .eq('product_id', productId)
+      .single()
+
+    if (error && error.code !== 'PGRST116') { // PGRST116 = no rows returned
+      console.error('Error checking user review:', error)
+      return res.status(500).json({ error: 'Failed to check review status' })
+    }
+
+    res.json({
+      hasReviewed: !!data,
+      review: data || null
+    })
+  } catch (error) {
+    console.error('Error in checkUserReview:', error)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+}
