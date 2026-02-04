@@ -1,6 +1,23 @@
 import { Request, Response } from 'express'
 import { getSupabaseClient } from '../utils/db'
 
+// Helper function to convert snake_case to camelCase
+function toCamelCase(obj: any): any {
+  if (Array.isArray(obj)) {
+    return obj.map(toCamelCase)
+  }
+  
+  if (obj !== null && obj.constructor === Object) {
+    return Object.keys(obj).reduce((acc, key) => {
+      const camelKey = key.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase())
+      acc[camelKey] = toCamelCase(obj[key])
+      return acc
+    }, {} as any)
+  }
+  
+  return obj
+}
+
 export async function listProducts(req: Request, res: Response) {
   try {
     const supabase = getSupabaseClient()
@@ -10,7 +27,7 @@ export async function listProducts(req: Request, res: Response) {
       .limit(50)
     
     if (error) throw error
-    return res.json(products || [])
+    return res.json(toCamelCase(products || []))
   } catch (err) {
     console.error(err)
     return res.status(500).json({ message: 'Server error' })
@@ -28,7 +45,7 @@ export async function getProduct(req: Request, res: Response) {
       .single()
     
     if (error || !product) return res.status(404).json({ message: 'Not found' })
-    return res.json(product)
+    return res.json(toCamelCase(product))
   } catch (err) {
     console.error(err)
     return res.status(500).json({ message: 'Server error' })
@@ -85,7 +102,7 @@ export async function createProduct(req: Request, res: Response) {
       return res.status(500).json({ message: 'Failed to create product' })
     }
 
-    return res.status(201).json(product)
+    return res.status(201).json(toCamelCase(product))
   } catch (err) {
     console.error(err)
     return res.status(500).json({ message: 'Server error' })
@@ -121,7 +138,7 @@ export async function updateProduct(req: Request, res: Response) {
       return res.status(404).json({ message: 'Product not found' })
     }
 
-    return res.json(product)
+    return res.json(toCamelCase(product))
   } catch (err) {
     console.error(err)
     return res.status(500).json({ message: 'Server error' })
@@ -147,7 +164,7 @@ export async function deleteProduct(req: Request, res: Response) {
     }
 
     console.log('Product deleted successfully:', product.name)
-    return res.json({ message: 'Product deleted successfully', product })
+    return res.json({ message: 'Product deleted successfully', product: toCamelCase(product) })
   } catch (err) {
     console.error('Delete error:', err)
     return res.status(500).json({ message: 'Server error', error: String(err) })
@@ -177,7 +194,7 @@ export async function searchProducts(req: Request, res: Response) {
       throw error
     }
     
-    return res.json(products || [])
+    return res.json(toCamelCase(products || []))
   } catch (err) {
     console.error('Search error:', err)
     return res.status(500).json({ message: 'Server error' })
@@ -224,7 +241,7 @@ export async function getRelatedProducts(req: Request, res: Response) {
     const shuffled = (relatedProducts || []).sort(() => Math.random() - 0.5)
     const limited = shuffled.slice(0, limit)
     
-    return res.json(limited)
+    return res.json(toCamelCase(limited))
   } catch (err) {
     console.error('Related products error:', err)
     return res.status(500).json({ message: 'Server error' })
