@@ -19,6 +19,7 @@ if (config_1.CLOUDINARY_API_KEY && config_1.CLOUDINARY_API_SECRET && config_1.CL
 }
 // Configure multer for file upload (max 10MB)
 const upload = (0, multer_1.default)({
+    storage: multer_1.default.memoryStorage(), // Store files in memory as buffer
     limits: {
         fileSize: 10 * 1024 * 1024, // 10MB
     },

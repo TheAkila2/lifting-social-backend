@@ -10,6 +10,8 @@ export async function createOrder(req: AuthRequest, res: Response) {
       shippingAddress, 
       billingAddress, 
       paymentMethod,
+      shippingMethod,
+      shippingCost,
       notes 
     } = req.body
     
@@ -47,16 +49,15 @@ export async function createOrder(req: AuthRequest, res: Response) {
         price: product.price,
         quantity: item.quantity,
         image: product.image,
+        size: item.size,
+        color: item.color,
       })
     }
     
-    // Calculate tax (8% for Sri Lanka)
-    const tax = subtotal * 0.08
+    // Use provided shipping cost (400 LKR fixed)
+    const shippingFee = shippingCost || 400
     
-    // Calculate shipping (flat rate or free over 5000 LKR)
-    const shippingFee = subtotal >= 5000 ? 0 : 500
-    
-    const total = subtotal + tax + shippingFee
+    const total = subtotal + shippingFee
     
     // Create order
     const { data: order, error } = await supabase
@@ -65,13 +66,14 @@ export async function createOrder(req: AuthRequest, res: Response) {
         user_id: req.user.id,
         items: orderItems,
         subtotal,
-        tax,
         shipping_fee: shippingFee,
         total,
         shipping_address: shippingAddress,
         billing_address: billingAddress,
+        shipping_method: shippingMethod,
         payment_method: paymentMethod,
         notes,
+        status: 'pending',
       }])
       .select()
       .single()

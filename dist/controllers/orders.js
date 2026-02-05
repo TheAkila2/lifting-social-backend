@@ -11,7 +11,7 @@ const db_1 = require("../utils/db");
 // Create new order
 async function createOrder(req, res) {
     try {
-        const { items, shippingAddress, billingAddress, paymentMethod, notes } = req.body;
+        const { items, shippingAddress, billingAddress, paymentMethod, shippingMethod, shippingCost, notes } = req.body;
         if (!items || items.length === 0) {
             return res.status(400).json({ message: 'Order must contain at least one item' });
         }
@@ -39,13 +39,13 @@ async function createOrder(req, res) {
                 price: product.price,
                 quantity: item.quantity,
                 image: product.image,
+                size: item.size,
+                color: item.color,
             });
         }
-        // Calculate tax (8% for Sri Lanka)
-        const tax = subtotal * 0.08;
-        // Calculate shipping (flat rate or free over 5000 LKR)
-        const shippingFee = subtotal >= 5000 ? 0 : 500;
-        const total = subtotal + tax + shippingFee;
+        // Use provided shipping cost (400 LKR fixed)
+        const shippingFee = shippingCost || 400;
+        const total = subtotal + shippingFee;
         // Create order
         const { data: order, error } = await supabase
             .from('orders')
@@ -53,13 +53,14 @@ async function createOrder(req, res) {
                 user_id: req.user.id,
                 items: orderItems,
                 subtotal,
-                tax,
                 shipping_fee: shippingFee,
                 total,
                 shipping_address: shippingAddress,
                 billing_address: billingAddress,
+                shipping_method: shippingMethod,
                 payment_method: paymentMethod,
                 notes,
+                status: 'pending',
             }])
             .select()
             .single();

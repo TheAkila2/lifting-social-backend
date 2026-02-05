@@ -5,7 +5,23 @@ exports.getProduct = getProduct;
 exports.createProduct = createProduct;
 exports.updateProduct = updateProduct;
 exports.deleteProduct = deleteProduct;
+exports.searchProducts = searchProducts;
+exports.getRelatedProducts = getRelatedProducts;
 const db_1 = require("../utils/db");
+// Helper function to convert snake_case to camelCase
+function toCamelCase(obj) {
+    if (Array.isArray(obj)) {
+        return obj.map(toCamelCase);
+    }
+    if (obj !== null && obj.constructor === Object) {
+        return Object.keys(obj).reduce((acc, key) => {
+            const camelKey = key.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase());
+            acc[camelKey] = toCamelCase(obj[key]);
+            return acc;
+        }, {});
+    }
+    return obj;
+}
 async function listProducts(req, res) {
     try {
         const supabase = (0, db_1.getSupabaseClient)();
@@ -15,7 +31,7 @@ async function listProducts(req, res) {
             .limit(50);
         if (error)
             throw error;
-        return res.json(products || []);
+        return res.json(toCamelCase(products || []));
     }
     catch (err) {
         console.error(err);
@@ -33,7 +49,7 @@ async function getProduct(req, res) {
             .single();
         if (error || !product)
             return res.status(404).json({ message: 'Not found' });
-        return res.json(product);
+        return res.json(toCamelCase(product));
     }
     catch (err) {
         console.error(err);
@@ -83,7 +99,7 @@ async function createProduct(req, res) {
             console.error('Create product error:', error);
             return res.status(500).json({ message: 'Failed to create product' });
         }
-        return res.status(201).json(product);
+        return res.status(201).json(toCamelCase(product));
     }
     catch (err) {
         console.error(err);
@@ -116,7 +132,7 @@ async function updateProduct(req, res) {
         if (error || !product) {
             return res.status(404).json({ message: 'Product not found' });
         }
-        return res.json(product);
+        return res.json(toCamelCase(product));
     }
     catch (err) {
         console.error(err);
@@ -139,10 +155,75 @@ async function deleteProduct(req, res) {
             return res.status(404).json({ message: 'Product not found' });
         }
         console.log('Product deleted successfully:', product.name);
-        return res.json({ message: 'Product deleted successfully', product });
+        return res.json({ message: 'Product deleted successfully', product: toCamelCase(product) });
     }
     catch (err) {
         console.error('Delete error:', err);
         return res.status(500).json({ message: 'Server error', error: String(err) });
+    }
+}
+async function searchProducts(req, res) {
+    try {
+        const { q } = req.query;
+        if (!q || typeof q !== 'string') {
+            return res.status(400).json({ message: 'Search query is required' });
+        }
+        const searchTerm = q.toLowerCase().trim();
+        const supabase = (0, db_1.getSupabaseClient)();
+        // Search in name, description, and category
+        const { data: products, error } = await supabase
+            .from('products')
+            .select('*')
+            .or(`name.ilike.%${searchTerm}%,description.ilike.%${searchTerm}%,category.ilike.%${searchTerm}%`)
+            .limit(20);
+        if (error) {
+            console.error('Search error:', error);
+            throw error;
+        }
+        return res.json(toCamelCase(products || []));
+    }
+    catch (err) {
+        console.error('Search error:', err);
+        return res.status(500).json({ message: 'Server error' });
+    }
+}
+/**
+ * Get related products based on category
+ * Excludes the current product and returns random products from same category
+ */
+async function getRelatedProducts(req, res) {
+    try {
+        const { productId } = req.params;
+        const limit = parseInt(req.query.limit) || 6;
+        const supabase = (0, db_1.getSupabaseClient)();
+        // First, get the current product to know its category
+        const { data: currentProduct, error: productError } = await supabase
+            .from('products')
+            .select('category')
+            .eq('id', productId)
+            .single();
+        if (productError || !currentProduct) {
+            return res.status(404).json({ message: 'Product not found' });
+        }
+        // Get related products from same category, excluding current product
+        const { data: relatedProducts, error: relatedError } = await supabase
+            .from('products')
+            .select('*')
+            .eq('category', currentProduct.category)
+            .neq('id', productId)
+            .eq('in_stock', true)
+            .limit(limit * 2); // Get more than needed for randomization
+        if (relatedError) {
+            console.error('Related products error:', relatedError);
+            throw relatedError;
+        }
+        // Shuffle and limit the results
+        const shuffled = (relatedProducts || []).sort(() => Math.random() - 0.5);
+        const limited = shuffled.slice(0, limit);
+        return res.json(toCamelCase(limited));
+    }
+    catch (err) {
+        console.error('Related products error:', err);
+        return res.status(500).json({ message: 'Server error' });
     }
 }

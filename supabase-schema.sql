@@ -112,7 +112,6 @@ CREATE TABLE IF NOT EXISTS orders (
   items JSONB NOT NULL DEFAULT '[]',
   
   subtotal DECIMAL(10, 2) NOT NULL,
-  tax DECIMAL(10, 2) DEFAULT 0,
   shipping_fee DECIMAL(10, 2) DEFAULT 0,
   total DECIMAL(10, 2) NOT NULL,
   
@@ -122,12 +121,14 @@ CREATE TABLE IF NOT EXISTS orders (
   -- Billing address (JSON)
   billing_address JSONB NOT NULL,
   
+  shipping_method VARCHAR(50) DEFAULT 'standard',
   payment_method VARCHAR(100) NOT NULL,
   payment_status VARCHAR(50) DEFAULT 'pending' CHECK (payment_status IN ('pending', 'completed', 'failed', 'refunded')),
   order_status VARCHAR(50) DEFAULT 'pending' CHECK (order_status IN ('pending', 'processing', 'shipped', 'delivered', 'cancelled')),
   payment_id VARCHAR(255),
   tracking_number VARCHAR(255),
   notes TEXT,
+  status VARCHAR(50) DEFAULT 'pending',
   
   created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
   updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
