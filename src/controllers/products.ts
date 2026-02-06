@@ -54,7 +54,7 @@ export async function getProduct(req: Request, res: Response) {
 
 export async function createProduct(req: Request, res: Response) {
   try {
-    const { name, slug, price, comparePrice, image, images, description, category, subcategory, inventory, inStock, featured, sizes, colors, material, care, features } = req.body
+    const { name, slug, price, comparePrice, image, images, description, category, subcategory, inventory, inStock, featured, sizes, colors, material, care, servings, features } = req.body
     
     if (!name || !slug || !price) {
       return res.status(400).json({ message: 'Name, slug, and price are required' })
@@ -92,6 +92,7 @@ export async function createProduct(req: Request, res: Response) {
         colors,
         material,
         care,
+        servings,
         features,
       }])
       .select()

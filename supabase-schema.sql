@@ -97,6 +97,7 @@ CREATE TABLE IF NOT EXISTS products (
   colors TEXT[] DEFAULT '{}',
   material VARCHAR(255),
   care TEXT,
+  servings VARCHAR(100),
   features TEXT[] DEFAULT '{}',
   created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
   updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
