@@ -4,7 +4,6 @@ import * as productsCtrl from './controllers/products'
 import * as uploadsCtrl from './controllers/uploads'
 import * as paymentsCtrl from './controllers/payments'
 import * as storiesCtrl from './controllers/stories'
-import * as athletesCtrl from './controllers/athletes'
 import * as eventsCtrl from './controllers/events'
 import * as coachesCtrl from './controllers/coaches'
 import * as statsCtrl from './controllers/stats'
@@ -34,6 +33,7 @@ router.get('/api/products/:productId/related', productsCtrl.getRelatedProducts)
 router.post('/api/products', requireAdmin, productsCtrl.createProduct)
 router.put('/api/products/:id', requireAdmin, productsCtrl.updateProduct)
 router.delete('/api/products/:id', requireAdmin, productsCtrl.deleteProduct)
+router.post('/api/admin/fix-products-stock', requireAdmin, productsCtrl.fixProductsStock)
 
 // Stories (public reads, admin-only writes)
 router.get('/api/stories', storiesCtrl.listStories)
@@ -41,13 +41,6 @@ router.get('/api/stories/:slug', storiesCtrl.getStory)
 router.post('/api/stories', requireAdmin, storiesCtrl.createStory)
 router.put('/api/stories/:id', requireAdmin, storiesCtrl.updateStory)
 router.delete('/api/stories/:id', requireAdmin, storiesCtrl.deleteStory)
-
-// Athletes (public reads, admin-only writes)
-router.get('/api/athletes', athletesCtrl.listAthletes)
-router.get('/api/athletes/:slug', athletesCtrl.getAthlete)
-router.post('/api/athletes', requireAdmin, athletesCtrl.createAthlete)
-router.put('/api/athletes/:id', requireAdmin, athletesCtrl.updateAthlete)
-router.delete('/api/athletes/:id', requireAdmin, athletesCtrl.deleteAthlete)
 
 // Events (public reads, admin writes, authenticated users can register)
 router.get('/api/events', eventsCtrl.listEvents)

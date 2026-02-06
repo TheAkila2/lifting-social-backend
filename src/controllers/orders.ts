@@ -1,6 +1,7 @@
 import { Response } from 'express'
 import { AuthRequest } from '../middleware/auth'
 import { getSupabaseClient } from '../utils/db'
+import { sendEmail, getOrderConfirmationEmail, getOrderStatusUpdateEmail } from '../services/email'
 
 // Create new order
 export async function createOrder(req: AuthRequest, res: Response) {
@@ -59,21 +60,25 @@ export async function createOrder(req: AuthRequest, res: Response) {
     
     const total = subtotal + shippingFee
     
+    // Generate unique order number (LS + timestamp + random)
+    const orderNumber = `LS${Date.now()}${Math.random().toString(36).substring(2, 8).toUpperCase()}`
+    
     // Create order
     const { data: order, error } = await supabase
       .from('orders')
       .insert([{
         user_id: req.user.id,
+        order_number: orderNumber,
         items: orderItems,
         subtotal,
         shipping_fee: shippingFee,
         total,
         shipping_address: shippingAddress,
         billing_address: billingAddress,
-        shipping_method: shippingMethod,
         payment_method: paymentMethod,
-        notes,
-        status: 'pending',
+        order_status: 'pending',
+        payment_status: 'pending',
+        notes: notes ? `${notes}\nShipping: ${shippingMethod || 'Standard'}` : `Shipping: ${shippingMethod || 'Standard'}`,
       }])
       .select()
       .single()
@@ -81,6 +86,38 @@ export async function createOrder(req: AuthRequest, res: Response) {
     if (error) {
       console.error('Create order error:', error)
       return res.status(500).json({ message: 'Failed to create order' })
+    }
+    
+    // Send order confirmation email
+    try {
+      const { data: user } = await supabase
+        .from('website_users')
+        .select('email, name')
+        .eq('id', req.user.id)
+        .single()
+      
+      if (user?.email) {
+        const emailHtml = getOrderConfirmationEmail({
+          orderNumber: order.order_number,
+          customerName: user.name || shippingAddress.fullName,
+          items: orderItems,
+          subtotal,
+          shipping: shippingFee,
+          total,
+          shippingAddress
+        })
+        
+        await sendEmail({
+          to: user.email,
+          subject: `Order Confirmation - ${order.order_number}`,
+          html: emailHtml
+        })
+        
+        console.log(`📧 Order confirmation email sent to ${user.email}`)
+      }
+    } catch (emailError) {
+      console.error('Failed to send order confirmation email:', emailError)
+      // Don't fail the order if email fails
     }
     
     res.status(201).json({ 
@@ -304,6 +341,42 @@ export async function updateOrderStatus(req: AuthRequest, res: Response) {
     
     if (error || !order) {
       return res.status(404).json({ message: 'Order not found' })
+    }
+    
+    // Send email notification to customer about status update
+    try {
+      const { data: user } = await supabase
+        .from('website_users')
+        .select('email, name')
+        .eq('id', order.user_id)
+        .single()
+      
+      if (user?.email && orderStatus !== 'pending') {
+        const emailHtml = getOrderStatusUpdateEmail({
+          orderNumber: order.order_number,
+          customerName: user.name || order.shipping_address.fullName,
+          status: orderStatus,
+          trackingNumber: trackingNumber || undefined
+        })
+        
+        const statusTitles: Record<string, string> = {
+          processing: 'Order Being Processed',
+          shipped: 'Order Shipped',
+          delivered: 'Order Delivered',
+          cancelled: 'Order Cancelled'
+        }
+        
+        await sendEmail({
+          to: user.email,
+          subject: `${statusTitles[orderStatus] || 'Order Update'} - ${order.order_number}`,
+          html: emailHtml
+        })
+        
+        console.log(`📧 Order status update email sent to ${user.email}`)
+      }
+    } catch (emailError) {
+      console.error('Failed to send order status update email:', emailError)
+      // Don't fail the update if email fails
     }
     
     res.json({ message: 'Order status updated successfully', order })

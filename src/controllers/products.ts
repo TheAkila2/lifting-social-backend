@@ -247,3 +247,52 @@ export async function getRelatedProducts(req: Request, res: Response) {
     return res.status(500).json({ message: 'Server error' })
   }
 }
+
+/**
+ * Admin endpoint to fix all products to be in stock
+ * Used when products are accidentally marked as out of stock
+ */
+export async function fixProductsStock(req: Request, res: Response) {
+  try {
+    const supabase = getSupabaseClient()
+    
+    // Get all products
+    const { data: allProducts, error: fetchError } = await supabase
+      .from('products')
+      .select('id, in_stock')
+    
+    if (fetchError) throw fetchError
+    
+    const outOfStock = allProducts?.filter(p => !p.in_stock).length || 0
+    const total = allProducts?.length || 0
+    
+    console.log(`📊 Products: ${total} total, ${outOfStock} out of stock`)
+    
+    if (outOfStock === 0) {
+      return res.json({ 
+        message: 'All products already in stock', 
+        total,
+        outOfStock: 0
+      })
+    }
+    
+    // Update all products to be in stock
+    const { error: updateError } = await supabase
+      .from('products')
+      .update({ in_stock: true, inventory: 100 })
+      .gte('id', '00000000-0000-0000-0000-000000000000') // Update all
+    
+    if (updateError) throw updateError
+    
+    console.log(`✅ Updated ${outOfStock} products to in stock`)
+    
+    return res.json({ 
+      message: `Fixed ${outOfStock} products - all now in stock`,
+      total,
+      fixed: outOfStock
+    })
+  } catch (err) {
+    console.error('Fix products stock error:', err)
+    return res.status(500).json({ message: 'Server error' })
+  }
+}

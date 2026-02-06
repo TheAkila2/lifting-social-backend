@@ -8,6 +8,7 @@ exports.cancelOrder = cancelOrder;
 exports.getAllOrders = getAllOrders;
 exports.updateOrderStatus = updateOrderStatus;
 const db_1 = require("../utils/db");
+const email_1 = require("../services/email");
 // Create new order
 async function createOrder(req, res) {
     try {
@@ -67,6 +68,35 @@ async function createOrder(req, res) {
         if (error) {
             console.error('Create order error:', error);
             return res.status(500).json({ message: 'Failed to create order' });
+        }
+        // Send order confirmation email
+        try {
+            const { data: user } = await supabase
+                .from('website_users')
+                .select('email, name')
+                .eq('id', req.user.id)
+                .single();
+            if (user?.email) {
+                const emailHtml = (0, email_1.getOrderConfirmationEmail)({
+                    orderNumber: order.order_number,
+                    customerName: user.name || shippingAddress.fullName,
+                    items: orderItems,
+                    subtotal,
+                    shipping: shippingFee,
+                    total,
+                    shippingAddress
+                });
+                await (0, email_1.sendEmail)({
+                    to: user.email,
+                    subject: `Order Confirmation - ${order.order_number}`,
+                    html: emailHtml
+                });
+                console.log(`📧 Order confirmation email sent to ${user.email}`);
+            }
+        }
+        catch (emailError) {
+            console.error('Failed to send order confirmation email:', emailError);
+            // Don't fail the order if email fails
         }
         res.status(201).json({
             message: 'Order created successfully',
@@ -265,6 +295,38 @@ async function updateOrderStatus(req, res) {
             .single();
         if (error || !order) {
             return res.status(404).json({ message: 'Order not found' });
+        }
+        // Send email notification to customer about status update
+        try {
+            const { data: user } = await supabase
+                .from('website_users')
+                .select('email, name')
+                .eq('id', order.user_id)
+                .single();
+            if (user?.email && orderStatus !== 'pending') {
+                const emailHtml = (0, email_1.getOrderStatusUpdateEmail)({
+                    orderNumber: order.order_number,
+                    customerName: user.name || order.shipping_address.fullName,
+                    status: orderStatus,
+                    trackingNumber: trackingNumber || undefined
+                });
+                const statusTitles = {
+                    processing: 'Order Being Processed',
+                    shipped: 'Order Shipped',
+                    delivered: 'Order Delivered',
+                    cancelled: 'Order Cancelled'
+                };
+                await (0, email_1.sendEmail)({
+                    to: user.email,
+                    subject: `${statusTitles[orderStatus] || 'Order Update'} - ${order.order_number}`,
+                    html: emailHtml
+                });
+                console.log(`📧 Order status update email sent to ${user.email}`);
+            }
+        }
+        catch (emailError) {
+            console.error('Failed to send order status update email:', emailError);
+            // Don't fail the update if email fails
         }
         res.json({ message: 'Order status updated successfully', order });
     }

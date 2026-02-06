@@ -7,6 +7,7 @@ exports.createPayment = createPayment;
 exports.paymentWebhook = paymentWebhook;
 const db_1 = require("../utils/db");
 const crypto_1 = __importDefault(require("crypto"));
+const email_1 = require("../services/email");
 // Generate PayHere hash for payment request
 function generatePayHereHash(params) {
     const { merchant_id, order_id, amount, currency, merchant_secret } = params;
@@ -152,6 +153,40 @@ async function paymentWebhook(req, res) {
             return res.status(500).send('Failed to update order');
         }
         console.log(`Order ${order_id} updated: payment=${payment_status}, order=${order_status}`);
+        // Send email notification on successful payment
+        if (status_code === 2) {
+            try {
+                const { data: order } = await supabase
+                    .from('orders')
+                    .select('*, user_id')
+                    .eq('id', order_id)
+                    .single();
+                if (order) {
+                    const { data: user } = await supabase
+                        .from('website_users')
+                        .select('email, name')
+                        .eq('id', order.user_id)
+                        .single();
+                    if (user?.email) {
+                        const emailHtml = (0, email_1.getOrderStatusUpdateEmail)({
+                            orderNumber: order.order_number,
+                            customerName: user.name || order.shipping_address.fullName,
+                            status: 'processing'
+                        });
+                        await (0, email_1.sendEmail)({
+                            to: user.email,
+                            subject: `Payment Successful - Order ${order.order_number}`,
+                            html: emailHtml
+                        });
+                        console.log(`📧 Payment success email sent to ${user.email}`);
+                    }
+                }
+            }
+            catch (emailError) {
+                console.error('Failed to send payment success email:', emailError);
+                // Don't fail the webhook if email fails
+            }
+        }
         res.status(200).send('OK');
     }
     catch (error) {

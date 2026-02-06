@@ -25,7 +25,19 @@ async function main() {
   app.use(cors())
   app.use(express.json())
 
+  // Request logging middleware
+  app.use((req, res, next) => {
+    console.log(`📥 ${req.method} ${req.path}`)
+    next()
+  })
+
   app.use(routes)
+
+  // Global error handler
+  app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    console.error('🚨 Unhandled error:', err)
+    res.status(500).json({ error: 'Internal server error', details: err.message })
+  })
 
   // Initialize WebSocket server for live competition updates
   initializeWebSocket(httpServer)
