@@ -36,6 +36,7 @@ async function listEvents(req, res) {
             end_date: comp.end_date || comp.date,
             title: comp.name,
             slug: comp.slug || `competition-${comp.id}`,
+            cover_image: comp.image_url,
             registration_start_date: comp.registration_start,
             registration_end_date: comp.registration_end,
             is_registration_open: comp.registration_open
@@ -72,6 +73,7 @@ async function getEvent(req, res) {
             end_date: event.end_date || event.date,
             title: event.name,
             slug: event.slug || `competition-${event.id}`,
+            cover_image: event.image_url,
             registration_start_date: event.registration_start,
             registration_end_date: event.registration_end,
             is_registration_open: event.registration_open

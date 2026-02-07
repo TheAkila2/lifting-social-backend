@@ -28,7 +28,17 @@ async function main() {
     const httpServer = (0, http_1.createServer)(app);
     app.use((0, cors_1.default)());
     app.use(express_1.default.json());
+    // Request logging middleware
+    app.use((req, res, next) => {
+        console.log(`📥 ${req.method} ${req.path}`);
+        next();
+    });
     app.use(routes_1.default);
+    // Global error handler
+    app.use((err, req, res, next) => {
+        console.error('🚨 Unhandled error:', err);
+        res.status(500).json({ error: 'Internal server error', details: err.message });
+    });
     // Initialize WebSocket server for live competition updates
     (0, websocket_1.initializeWebSocket)(httpServer);
     console.log('WebSocket server initialized for live competitions');

@@ -9,8 +9,6 @@ exports.updateShippingAddress = updateShippingAddress;
 exports.updateBillingAddress = updateBillingAddress;
 exports.updateNotifications = updateNotifications;
 exports.changePassword = changePassword;
-exports.toggleWishlist = toggleWishlist;
-exports.getWishlist = getWishlist;
 const db_1 = require("../utils/db");
 const bcryptjs_1 = __importDefault(require("bcryptjs"));
 // Get current user profile
@@ -19,7 +17,7 @@ async function getProfile(req, res) {
         const supabase = (0, db_1.getSupabaseClient)();
         const { data: user, error } = await supabase
             .from('website_users')
-            .select('*, wishlist')
+            .select('*')
             .eq('id', req.user.id)
             .single();
         if (error || !user) {
@@ -27,14 +25,6 @@ async function getProfile(req, res) {
         }
         // Remove password from response
         const { password, ...userWithoutPassword } = user;
-        // If wishlist has product IDs, fetch the products
-        if (user.wishlist && user.wishlist.length > 0) {
-            const { data: products } = await supabase
-                .from('products')
-                .select('*')
-                .in('id', user.wishlist);
-            userWithoutPassword.wishlist = products || [];
-        }
         res.json(userWithoutPassword);
     }
     catch (err) {
@@ -175,73 +165,5 @@ async function changePassword(req, res) {
     catch (err) {
         console.error('Error changing password:', err);
         res.status(500).json({ message: 'Failed to change password' });
-    }
-}
-// Manage wishlist
-async function toggleWishlist(req, res) {
-    try {
-        const { productId } = req.body;
-        const supabase = (0, db_1.getSupabaseClient)();
-        const { data: user, error } = await supabase
-            .from('website_users')
-            .select('wishlist')
-            .eq('id', req.user.id)
-            .single();
-        if (error || !user) {
-            return res.status(404).json({ message: 'User not found' });
-        }
-        let wishlist = user.wishlist || [];
-        const index = wishlist.indexOf(productId);
-        if (index > -1) {
-            // Remove from wishlist
-            wishlist.splice(index, 1);
-        }
-        else {
-            // Add to wishlist
-            wishlist.push(productId);
-        }
-        await supabase
-            .from('website_users')
-            .update({ wishlist })
-            .eq('id', req.user.id);
-        // Fetch populated wishlist
-        const { data: products } = await supabase
-            .from('products')
-            .select('*')
-            .in('id', wishlist);
-        res.json({
-            message: index > -1 ? 'Removed from wishlist' : 'Added to wishlist',
-            wishlist: products || []
-        });
-    }
-    catch (err) {
-        console.error('Error toggling wishlist:', err);
-        res.status(500).json({ message: 'Failed to update wishlist' });
-    }
-}
-// Get wishlist
-async function getWishlist(req, res) {
-    try {
-        const supabase = (0, db_1.getSupabaseClient)();
-        const { data: user, error } = await supabase
-            .from('website_users')
-            .select('wishlist')
-            .eq('id', req.user.id)
-            .single();
-        if (error || !user) {
-            return res.status(404).json({ message: 'User not found' });
-        }
-        if (!user.wishlist || user.wishlist.length === 0) {
-            return res.json([]);
-        }
-        const { data: products } = await supabase
-            .from('products')
-            .select('*')
-            .in('id', user.wishlist);
-        res.json(products || []);
-    }
-    catch (err) {
-        console.error('Error fetching wishlist:', err);
-        res.status(500).json({ message: 'Failed to fetch wishlist' });
     }
 }

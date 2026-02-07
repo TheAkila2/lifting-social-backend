@@ -19,6 +19,7 @@ async function createOrder(req, res) {
         const supabase = (0, db_1.getSupabaseClient)();
         // Calculate totals
         let subtotal = 0;
+        let calculatedShipping = 0;
         const orderItems = [];
         for (const item of items) {
             const { data: product, error } = await supabase
@@ -34,6 +35,10 @@ async function createOrder(req, res) {
             }
             const itemTotal = product.price * item.quantity;
             subtotal += itemTotal;
+            // Only add shipping if product has paid shipping
+            if (product.shipping_type === 'paid' && product.shipping_amount) {
+                calculatedShipping += product.shipping_amount * item.quantity;
+            }
             orderItems.push({
                 productId: product.id,
                 name: product.name,
@@ -44,24 +49,28 @@ async function createOrder(req, res) {
                 color: item.color,
             });
         }
-        // Use provided shipping cost (400 LKR fixed)
-        const shippingFee = shippingCost || 400;
+        // Use calculated shipping, or provided shipping cost if sent (for backward compatibility)
+        // If shippingCost is explicitly 0, respect that
+        const shippingFee = shippingCost !== undefined ? shippingCost : calculatedShipping;
         const total = subtotal + shippingFee;
+        // Generate unique order number (LS + timestamp + random)
+        const orderNumber = `LS${Date.now()}${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
         // Create order
         const { data: order, error } = await supabase
             .from('orders')
             .insert([{
                 user_id: req.user.id,
+                order_number: orderNumber,
                 items: orderItems,
                 subtotal,
                 shipping_fee: shippingFee,
                 total,
                 shipping_address: shippingAddress,
                 billing_address: billingAddress,
-                shipping_method: shippingMethod,
                 payment_method: paymentMethod,
-                notes,
-                status: 'pending',
+                order_status: 'pending',
+                payment_status: 'pending',
+                notes: notes ? `${notes}\nShipping: ${shippingMethod || 'Standard'}` : `Shipping: ${shippingMethod || 'Standard'}`,
             }])
             .select()
             .single();
@@ -171,6 +180,7 @@ async function reorder(req, res) {
         // Use old order items but recalculate prices
         const items = [];
         let subtotal = 0;
+        let calculatedShipping = 0;
         for (const item of oldOrder.items) {
             const { data: product } = await supabase
                 .from('products')
@@ -188,20 +198,22 @@ async function reorder(req, res) {
                 image: product.image,
             });
             subtotal += product.price * item.quantity;
+            // Only add shipping if product has paid shipping
+            if (product.shipping_type === 'paid' && product.shipping_amount) {
+                calculatedShipping += product.shipping_amount * item.quantity;
+            }
         }
         if (items.length === 0) {
             return res.status(400).json({ message: 'No items available for reorder' });
         }
-        const tax = subtotal * 0.08;
-        const shippingFee = subtotal >= 5000 ? 0 : 500;
-        const total = subtotal + tax + shippingFee;
+        const shippingFee = calculatedShipping;
+        const total = subtotal + shippingFee;
         const { data: newOrder, error: createError } = await supabase
             .from('orders')
             .insert([{
                 user_id: req.user.id,
                 items,
                 subtotal,
-                tax,
                 shipping_fee: shippingFee,
                 total,
                 shipping_address: user.shipping_address || oldOrder.shipping_address,

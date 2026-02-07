@@ -39,7 +39,6 @@ const productsCtrl = __importStar(require("./controllers/products"));
 const uploadsCtrl = __importStar(require("./controllers/uploads"));
 const paymentsCtrl = __importStar(require("./controllers/payments"));
 const storiesCtrl = __importStar(require("./controllers/stories"));
-const athletesCtrl = __importStar(require("./controllers/athletes"));
 const eventsCtrl = __importStar(require("./controllers/events"));
 const coachesCtrl = __importStar(require("./controllers/coaches"));
 const statsCtrl = __importStar(require("./controllers/stats"));
@@ -50,7 +49,6 @@ const chatCtrl = __importStar(require("./controllers/chat"));
 const rssCtrl = __importStar(require("./controllers/rss"));
 const eventRegCtrl = __importStar(require("./controllers/eventRegistrations"));
 const wlSystemCtrl = __importStar(require("./controllers/wlSystemSync"));
-const wishlistCtrl = __importStar(require("./controllers/wishlist"));
 const reviewsCtrl = __importStar(require("./controllers/reviews"));
 const auth_1 = require("./middleware/auth");
 const router = (0, express_1.Router)();
@@ -66,18 +64,13 @@ router.get('/api/products/:productId/related', productsCtrl.getRelatedProducts);
 router.post('/api/products', auth_1.requireAdmin, productsCtrl.createProduct);
 router.put('/api/products/:id', auth_1.requireAdmin, productsCtrl.updateProduct);
 router.delete('/api/products/:id', auth_1.requireAdmin, productsCtrl.deleteProduct);
+router.post('/api/admin/fix-products-stock', auth_1.requireAdmin, productsCtrl.fixProductsStock);
 // Stories (public reads, admin-only writes)
 router.get('/api/stories', storiesCtrl.listStories);
 router.get('/api/stories/:slug', storiesCtrl.getStory);
 router.post('/api/stories', auth_1.requireAdmin, storiesCtrl.createStory);
 router.put('/api/stories/:id', auth_1.requireAdmin, storiesCtrl.updateStory);
 router.delete('/api/stories/:id', auth_1.requireAdmin, storiesCtrl.deleteStory);
-// Athletes (public reads, admin-only writes)
-router.get('/api/athletes', athletesCtrl.listAthletes);
-router.get('/api/athletes/:slug', athletesCtrl.getAthlete);
-router.post('/api/athletes', auth_1.requireAdmin, athletesCtrl.createAthlete);
-router.put('/api/athletes/:id', auth_1.requireAdmin, athletesCtrl.updateAthlete);
-router.delete('/api/athletes/:id', auth_1.requireAdmin, athletesCtrl.deleteAthlete);
 // Events (public reads, admin writes, authenticated users can register)
 router.get('/api/events', eventsCtrl.listEvents);
 router.get('/api/events/:slug', eventsCtrl.getEvent);
@@ -131,19 +124,12 @@ router.put('/api/profile/shipping', auth_1.requireAuth, profileCtrl.updateShippi
 router.put('/api/profile/billing', auth_1.requireAuth, profileCtrl.updateBillingAddress);
 router.put('/api/profile/notifications', auth_1.requireAuth, profileCtrl.updateNotifications);
 router.post('/api/profile/password', auth_1.requireAuth, profileCtrl.changePassword);
-router.post('/api/profile/wishlist', auth_1.requireAuth, profileCtrl.toggleWishlist);
-router.get('/api/profile/wishlist', auth_1.requireAuth, profileCtrl.getWishlist);
 // Orders (authenticated users)
 router.post('/api/orders', auth_1.requireAuth, ordersCtrl.createOrder);
 router.get('/api/orders', auth_1.requireAuth, ordersCtrl.getUserOrders);
 router.get('/api/orders/:id', auth_1.requireAuth, ordersCtrl.getOrder);
 router.post('/api/orders/:id/reorder', auth_1.requireAuth, ordersCtrl.reorder);
 router.post('/api/orders/:id/cancel', auth_1.requireAuth, ordersCtrl.cancelOrder);
-// Wishlist (authenticated users)
-router.get('/api/wishlist', auth_1.requireAuth, wishlistCtrl.getWishlist);
-router.post('/api/wishlist', auth_1.requireAuth, wishlistCtrl.addToWishlist);
-router.delete('/api/wishlist/:productId', auth_1.requireAuth, wishlistCtrl.removeFromWishlist);
-router.get('/api/wishlist/check/:productId', wishlistCtrl.checkWishlistStatus);
 // Reviews (public reads, authenticated writes)
 router.get('/api/reviews/product/:productId', reviewsCtrl.getProductReviews);
 router.get('/api/reviews/product/:productId/stats', reviewsCtrl.getProductReviewStats);

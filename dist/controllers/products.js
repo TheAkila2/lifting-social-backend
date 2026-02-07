@@ -7,6 +7,7 @@ exports.updateProduct = updateProduct;
 exports.deleteProduct = deleteProduct;
 exports.searchProducts = searchProducts;
 exports.getRelatedProducts = getRelatedProducts;
+exports.fixProductsStock = fixProductsStock;
 const db_1 = require("../utils/db");
 // Helper function to convert snake_case to camelCase
 function toCamelCase(obj) {
@@ -58,7 +59,7 @@ async function getProduct(req, res) {
 }
 async function createProduct(req, res) {
     try {
-        const { name, slug, price, comparePrice, image, images, description, category, subcategory, inventory, inStock, featured, sizes, colors, material, care, features } = req.body;
+        const { name, slug, price, comparePrice, image, images, description, category, subcategory, inventory, inStock, featured, sizes, colors, material, care, servings, features, shippingType, shippingAmount } = req.body;
         if (!name || !slug || !price) {
             return res.status(400).json({ message: 'Name, slug, and price are required' });
         }
@@ -91,7 +92,10 @@ async function createProduct(req, res) {
                 colors,
                 material,
                 care,
+                servings,
                 features,
+                shipping_type: shippingType || 'free',
+                shipping_amount: shippingAmount || 0,
             }])
             .select()
             .single();
@@ -116,9 +120,13 @@ async function updateProduct(req, res) {
             dbUpdates.compare_price = updates.comparePrice;
         if (updates.inStock !== undefined)
             dbUpdates.in_stock = updates.inStock;
+        if (updates.shippingType !== undefined)
+            dbUpdates.shipping_type = updates.shippingType;
+        if (updates.shippingAmount !== undefined)
+            dbUpdates.shipping_amount = updates.shippingAmount;
         // Copy over other fields
         Object.keys(updates).forEach(key => {
-            if (!['comparePrice', 'inStock'].includes(key)) {
+            if (!['comparePrice', 'inStock', 'shippingType', 'shippingAmount'].includes(key)) {
                 dbUpdates[key] = updates[key];
             }
         });
@@ -224,6 +232,48 @@ async function getRelatedProducts(req, res) {
     }
     catch (err) {
         console.error('Related products error:', err);
+        return res.status(500).json({ message: 'Server error' });
+    }
+}
+/**
+ * Admin endpoint to fix all products to be in stock
+ * Used when products are accidentally marked as out of stock
+ */
+async function fixProductsStock(req, res) {
+    try {
+        const supabase = (0, db_1.getSupabaseClient)();
+        // Get all products
+        const { data: allProducts, error: fetchError } = await supabase
+            .from('products')
+            .select('id, in_stock');
+        if (fetchError)
+            throw fetchError;
+        const outOfStock = allProducts?.filter(p => !p.in_stock).length || 0;
+        const total = allProducts?.length || 0;
+        console.log(`📊 Products: ${total} total, ${outOfStock} out of stock`);
+        if (outOfStock === 0) {
+            return res.json({
+                message: 'All products already in stock',
+                total,
+                outOfStock: 0
+            });
+        }
+        // Update all products to be in stock
+        const { error: updateError } = await supabase
+            .from('products')
+            .update({ in_stock: true, inventory: 100 })
+            .gte('id', '00000000-0000-0000-0000-000000000000'); // Update all
+        if (updateError)
+            throw updateError;
+        console.log(`✅ Updated ${outOfStock} products to in stock`);
+        return res.json({
+            message: `Fixed ${outOfStock} products - all now in stock`,
+            total,
+            fixed: outOfStock
+        });
+    }
+    catch (err) {
+        console.error('Fix products stock error:', err);
         return res.status(500).json({ message: 'Server error' });
     }
 }

@@ -33,6 +33,8 @@ export const syncCompetitionFromWLSystem = async (req: Request, res: Response) =
       entry_fee,
       require_medical_clearance,
       competition_rules,
+      cover_image,
+      image_url,
       config
     } = req.body;
 
@@ -42,6 +44,9 @@ export const syncCompetitionFromWLSystem = async (req: Request, res: Response) =
         error: 'Missing required fields: wl_competition_id, title, start_date' 
       });
     }
+
+    // Use cover_image if provided, otherwise fallback to image_url
+    const imageUrl = cover_image || image_url;
 
     // Check if competition already exists
     const { data: existingEvent } = await supabase
@@ -54,33 +59,40 @@ export const syncCompetitionFromWLSystem = async (req: Request, res: Response) =
 
     if (existingEvent) {
       // Update existing competition
+      const updatePayload: any = {
+        title,
+        description,
+        location,
+        venue,
+        start_date,
+        end_date,
+        registration_deadline,
+        preliminary_entry_start,
+        preliminary_entry_end,
+        final_entry_start,
+        final_entry_end,
+        weight_categories,
+        age_categories,
+        sanctioning_body,
+        competition_level,
+        max_participants,
+        entry_fee,
+        require_medical_clearance,
+        competition_rules,
+        wl_system_config: config || {},
+        sync_status: 'synced',
+        last_sync_at: new Date().toISOString(),
+        updated_at: new Date().toISOString()
+      };
+
+      // Include cover_image if provided
+      if (imageUrl) {
+        updatePayload.cover_image = imageUrl;
+      }
+
       const { data, error } = await supabase
         .from('events')
-        .update({
-          title,
-          description,
-          location,
-          venue,
-          start_date,
-          end_date,
-          registration_deadline,
-          preliminary_entry_start,
-          preliminary_entry_end,
-          final_entry_start,
-          final_entry_end,
-          weight_categories,
-          age_categories,
-          sanctioning_body,
-          competition_level,
-          max_participants,
-          entry_fee,
-          require_medical_clearance,
-          competition_rules,
-          wl_system_config: config || {},
-          sync_status: 'synced',
-          last_sync_at: new Date().toISOString(),
-          updated_at: new Date().toISOString()
-        })
+        .update(updatePayload)
         .eq('id', existingEvent.id)
         .select()
         .single();
@@ -89,35 +101,42 @@ export const syncCompetitionFromWLSystem = async (req: Request, res: Response) =
       eventData = data;
     } else {
       // Create new competition
+      const insertPayload: any = {
+        wl_system_competition_id: wl_competition_id,
+        title,
+        description,
+        location,
+        venue,
+        start_date,
+        end_date,
+        registration_deadline,
+        preliminary_entry_start,
+        preliminary_entry_end,
+        final_entry_start,
+        final_entry_end,
+        weight_categories,
+        age_categories,
+        sanctioning_body,
+        competition_level,
+        max_participants,
+        entry_fee: entry_fee || 0,
+        require_medical_clearance: require_medical_clearance || false,
+        competition_rules,
+        wl_system_config: config || {},
+        event_status: 'upcoming',
+        competition_status: 'registration_open',
+        sync_status: 'synced',
+        last_sync_at: new Date().toISOString()
+      };
+
+      // Include cover_image if provided
+      if (imageUrl) {
+        insertPayload.cover_image = imageUrl;
+      }
+
       const { data, error } = await supabase
         .from('events')
-        .insert({
-          wl_system_competition_id: wl_competition_id,
-          title,
-          description,
-          location,
-          venue,
-          start_date,
-          end_date,
-          registration_deadline,
-          preliminary_entry_start,
-          preliminary_entry_end,
-          final_entry_start,
-          final_entry_end,
-          weight_categories,
-          age_categories,
-          sanctioning_body,
-          competition_level,
-          max_participants,
-          entry_fee: entry_fee || 0,
-          require_medical_clearance: require_medical_clearance || false,
-          competition_rules,
-          wl_system_config: config || {},
-          event_status: 'upcoming',
-          competition_status: 'registration_open',
-          sync_status: 'synced',
-          last_sync_at: new Date().toISOString()
-        })
+        .insert(insertPayload)
         .select()
         .single();
 

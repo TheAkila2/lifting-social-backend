@@ -11,13 +11,15 @@ const syncCompetitionFromWLSystem = async (req, res) => {
     const startTime = Date.now();
     const supabase = (0, db_1.getSupabaseClient)();
     try {
-        const { wl_competition_id, title, description, location, venue, start_date, end_date, registration_deadline, preliminary_entry_start, preliminary_entry_end, final_entry_start, final_entry_end, weight_categories, age_categories, sanctioning_body, competition_level, max_participants, entry_fee, require_medical_clearance, competition_rules, config } = req.body;
+        const { wl_competition_id, title, description, location, venue, start_date, end_date, registration_deadline, preliminary_entry_start, preliminary_entry_end, final_entry_start, final_entry_end, weight_categories, age_categories, sanctioning_body, competition_level, max_participants, entry_fee, require_medical_clearance, competition_rules, cover_image, image_url, config } = req.body;
         // Validate required fields
         if (!wl_competition_id || !title || !start_date) {
             return res.status(400).json({
                 error: 'Missing required fields: wl_competition_id, title, start_date'
             });
         }
+        // Use cover_image if provided, otherwise fallback to image_url
+        const imageUrl = cover_image || image_url;
         // Check if competition already exists
         const { data: existingEvent } = await supabase
             .from('events')
@@ -27,9 +29,7 @@ const syncCompetitionFromWLSystem = async (req, res) => {
         let eventData;
         if (existingEvent) {
             // Update existing competition
-            const { data, error } = await supabase
-                .from('events')
-                .update({
+            const updatePayload = {
                 title,
                 description,
                 location,
@@ -53,7 +53,14 @@ const syncCompetitionFromWLSystem = async (req, res) => {
                 sync_status: 'synced',
                 last_sync_at: new Date().toISOString(),
                 updated_at: new Date().toISOString()
-            })
+            };
+            // Include cover_image if provided
+            if (imageUrl) {
+                updatePayload.cover_image = imageUrl;
+            }
+            const { data, error } = await supabase
+                .from('events')
+                .update(updatePayload)
                 .eq('id', existingEvent.id)
                 .select()
                 .single();
@@ -63,9 +70,7 @@ const syncCompetitionFromWLSystem = async (req, res) => {
         }
         else {
             // Create new competition
-            const { data, error } = await supabase
-                .from('events')
-                .insert({
+            const insertPayload = {
                 wl_system_competition_id: wl_competition_id,
                 title,
                 description,
@@ -91,7 +96,14 @@ const syncCompetitionFromWLSystem = async (req, res) => {
                 competition_status: 'registration_open',
                 sync_status: 'synced',
                 last_sync_at: new Date().toISOString()
-            })
+            };
+            // Include cover_image if provided
+            if (imageUrl) {
+                insertPayload.cover_image = imageUrl;
+            }
+            const { data, error } = await supabase
+                .from('events')
+                .insert(insertPayload)
                 .select()
                 .single();
             if (error)
