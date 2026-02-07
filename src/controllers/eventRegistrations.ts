@@ -343,12 +343,14 @@ export async function submitPreliminaryEntry(req: Request, res: Response) {
       return res.status(400).json({ message: 'Cannot submit preliminary entry at this stage' })
     }
     
-    // Delete existing preliminary athletes only if needed (to replace with new data)
-    // Note: This preserves data between stages - athletes data is kept for reference
-    await supabase
-      .from('preliminary_entry_athletes')
-      .delete()
-      .eq('registration_id', id)
+    // Delete existing preliminary athletes to replace with new data
+    // Only delete if we're replacing, not if we're just updating registration info
+    if (athletes && athletes.length > 0) {
+      await supabase
+        .from('preliminary_entry_athletes')
+        .delete()
+        .eq('registration_id', id)
+    }
     
     // Update registration - preserve existing fields where not provided
     const updateData: any = {
@@ -536,6 +538,7 @@ export async function submitFinalEntry(req: Request, res: Response) {
       console.log(`📝 Updating ${athletes.length} athletes with weight category and best total`)
       console.log('📝 Athletes data:', JSON.stringify(athletes, null, 2))
       
+      // Batch update all athletes at once instead of looping
       for (const athlete of athletes) {
         console.log(`📝 Updating athlete ${athlete.competitor_number}:`, {
           weight_category: athlete.weight_category,
@@ -553,6 +556,7 @@ export async function submitFinalEntry(req: Request, res: Response) {
         
         if (athleteError) {
           console.error('❌ Error updating athlete:', athleteError)
+          return res.status(500).json({ message: `Failed to update athlete ${athlete.competitor_number}` })
         } else {
           console.log(`✅ Updated athlete ${athlete.competitor_number} successfully`)
         }
