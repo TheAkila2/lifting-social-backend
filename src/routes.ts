@@ -85,6 +85,53 @@ router.delete('/api/coaches/:id', requireAdmin, coachesCtrl.deleteCoach)
 // Health
 router.get('/api/health', (_req, res) => res.json({ ok: true, now: Date.now() }))
 
+// Test email endpoint (for debugging)
+router.post('/api/test-email', async (req, res) => {
+  try {
+    const { sendEmail } = await import('./services/email')
+    const { sendRegistrationConfirmation, sendRegistrationApproval } = await import('./services/competitionEmails')
+    
+    console.log('🧪 Testing email functions...')
+    
+    // Test 1: Basic email
+    const result1 = await sendEmail({
+      to: process.env.EMAIL_USER || 'test@example.com',
+      subject: 'Test Email from Backend',
+      html: '<h1>Backend Email Test</h1><p>If you see this, the email system is working!</p>'
+    })
+    console.log('✅ Basic email result:', result1)
+    
+    // Test 2: Registration confirmation
+    const result2 = await sendRegistrationConfirmation({
+      userEmail: process.env.EMAIL_USER || 'test@example.com',
+      athleteName: 'Test Athlete',
+      competitionName: 'Test Competition 2026',
+      competitionDate: 'Saturday, February 15, 2026',
+      competitionLocation: 'Colombo, Sri Lanka',
+      registrationType: 'individual',
+      weightCategory: '73kg',
+      ageCategory: 'Senior'
+    })
+    console.log('✅ Registration confirmation result:', result2)
+    
+    // Test 3: Registration approval
+    const result3 = await sendRegistrationApproval({
+      userEmail: process.env.EMAIL_USER || 'test@example.com',
+      athleteName: 'Test Athlete',
+      competitionName: 'Test Competition 2026',
+      competitionDate: 'Saturday, February 15, 2026',
+      preliminaryEntryOpen: true,
+      preliminaryStartDate: 'February 8, 2026'
+    })
+    console.log('✅ Registration approval result:', result3)
+    
+    res.json({ success: true, results: { basic: result1, confirmation: result2, approval: result3 } })
+  } catch (error: any) {
+    console.error('❌ Test email error:', error)
+    res.status(500).json({ success: false, error: error.message, stack: error.stack })
+  }
+})
+
 // Stats (public endpoint)
 router.get('/api/stats', statsCtrl.getStats)
 router.get('/api/admin/stats/shop', requireAdmin, statsCtrl.getShopStats)

@@ -1,5 +1,12 @@
 import { Request, Response } from 'express'
 import { getSupabaseClient } from '../utils/db'
+import {
+  sendRegistrationConfirmation,
+  sendRegistrationApproval,
+  sendPreliminaryApproval,
+  sendFinalEntryApproval,
+  sendEntryDeclined
+} from '../services/competitionEmails'
 
 // Weight categories for IWF standards (2024)
 export const WEIGHT_CATEGORIES = {
@@ -18,7 +25,7 @@ export async function getMyRegistrations(req: Request, res: Response) {
       .select(`
         *,
         competition:competitions (
-          id, name, slug, date, location, registration_open, preliminary_entry_open, final_entry_open, preliminary_entry_start, preliminary_entry_end, final_entry_start, final_entry_end
+          id, name, slug, date, location, image_url, registration_open, preliminary_entry_open, final_entry_open, preliminary_entry_start, preliminary_entry_end, final_entry_start, final_entry_end
         )
       `)
       .eq('user_id', userId)
@@ -249,6 +256,42 @@ export async function registerForEvent(req: Request, res: Response) {
       .from('competitions')
       .update({ current_participants: (competition.current_participants || 0) + 1 })
       .eq('id', compId)
+    
+    // Send confirmation email
+    try {
+      console.log('📧 Attempting to send registration confirmation email...')
+      const { data: user, error: userError } = await supabase
+        .from('website_users')
+        .select('email, name')
+        .eq('id', userId)
+        .single()
+
+      if (userError) {
+        console.error('❌ Error fetching user for email:', userError)
+      } else if (user && user.email) {
+        console.log('📧 User found:', user.email)
+        const emailResult = await sendRegistrationConfirmation({
+          userEmail: user.email,
+          athleteName: user.name || 'Athlete',
+          competitionName: competition.name,
+          competitionDate: new Date(competition.date).toLocaleDateString('en-US', { 
+            weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' 
+          }),
+          competitionLocation: competition.location || 'TBD',
+          registrationType: isTeamRegistration ? 'team' : 'individual',
+          teamName: teamName || clubName,
+          weightCategory,
+          ageCategory
+        })
+        console.log('📧 Registration confirmation email result:', emailResult)
+        console.log('✅ Registration confirmation email sent to:', user.email)
+      } else {
+        console.log('⚠️ User found but no email address')
+      }
+    } catch (emailError) {
+      console.error('❌ Failed to send confirmation email:', emailError)
+      // Don't fail registration if email fails
+    }
     
     console.log('✅ Registration complete, returning response')
     return res.status(201).json(registration)
@@ -669,6 +712,17 @@ export async function updateRegistrationStatus(req: Request, res: Response) {
     
     const supabase = getSupabaseClient()
     
+    // Get current registration before update
+    const { data: currentReg } = await supabase
+      .from('event_registrations')
+      .select(`
+        *,
+        competition:competitions (id, name, date, location, preliminary_entry_open, final_entry_open, final_entry_start, preliminary_entry_start),
+        user:website_users!user_id (id, email, full_name)
+      `)
+      .eq('id', id)
+      .single()
+    
     const updates: any = { status }
     if (adminNotes) updates.admin_notes = adminNotes
     if (lotNumber) updates.lot_number = lotNumber
@@ -689,6 +743,103 @@ export async function updateRegistrationStatus(req: Request, res: Response) {
     
     if (error || !updated) {
       return res.status(404).json({ message: 'Registration not found' })
+    }
+    
+    // Send email notifications
+    console.log('📧 Checking if should send email notification...')
+    console.log('Current status:', currentReg?.status, '→ New status:', status)
+    console.log('User email:', currentReg?.user?.email)
+    
+    if (currentReg && currentReg.user && currentReg.user.email && currentReg.competition) {
+      const userEmail = currentReg.user.email
+      const athleteName = currentReg.user.full_name || 'Athlete'
+      const competitionName = currentReg.competition.name
+      const competitionDate = new Date(currentReg.competition.date).toLocaleDateString('en-US', { 
+        weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' 
+      })
+      
+      try {
+        // Initial registration approved
+        console.log('📧 Checking registration approval condition:', status === 'registered', currentReg.status === 'pending')
+        if (status === 'registered' && currentReg.status === 'pending') {
+          const preliminaryStartDate = currentReg.competition.preliminary_entry_start 
+            ? new Date(currentReg.competition.preliminary_entry_start).toLocaleDateString('en-US', { 
+                month: 'long', day: 'numeric', year: 'numeric' 
+              })
+            : undefined
+            
+          console.log('📧 Sending registration approval email...')
+          const result = await sendRegistrationApproval({
+            userEmail,
+            athleteName,
+            competitionName,
+            competitionDate,
+            preliminaryEntryOpen: currentReg.competition.preliminary_entry_open || false,
+            preliminaryStartDate
+          })
+          console.log('📧 Registration approval email result:', result)
+          console.log('✅ Registration approval email sent to:', userEmail)
+        }
+        
+        // Preliminary entry approved
+        else if (status === 'preliminary_approved' && currentReg.status === 'preliminary_pending') {
+          const finalStartDate = currentReg.competition.final_entry_start 
+            ? new Date(currentReg.competition.final_entry_start).toLocaleDateString('en-US', { 
+                month: 'long', day: 'numeric', year: 'numeric' 
+              })
+            : undefined
+            
+          await sendPreliminaryApproval({
+            userEmail,
+            athleteName,
+            competitionName,
+            entryTotal: updated.entry_total || currentReg.entry_total || 0,
+            finalEntryOpen: currentReg.competition.final_entry_open || false,
+            finalStartDate
+          })
+          console.log('📧 Preliminary approval email sent to:', userEmail)
+        }
+        
+        // Preliminary entry declined
+        else if (status === 'preliminary_declined') {
+          await sendEntryDeclined({
+            userEmail,
+            athleteName,
+            competitionName,
+            entryType: 'preliminary',
+            reason: adminNotes,
+            canResubmit: true
+          })
+          console.log('📧 Preliminary declined email sent to:', userEmail)
+        }
+        
+        // Final entry approved
+        else if (status === 'final_approved' && currentReg.status === 'final_pending') {
+          await sendFinalEntryApproval({
+            userEmail,
+            athleteName,
+            competitionName,
+            competitionDate
+          })
+          console.log('📧 Final entry approval email sent to:', userEmail)
+        }
+        
+        // Final entry declined
+        else if (status === 'final_declined') {
+          await sendEntryDeclined({
+            userEmail,
+            athleteName,
+            competitionName,
+            entryType: 'final',
+            reason: adminNotes,
+            canResubmit: true
+          })
+          console.log('📧 Final entry declined email sent to:', userEmail)
+        }
+      } catch (emailError) {
+        console.error('❌ Failed to send notification email:', emailError)
+        // Don't fail the status update if email fails
+      }
     }
     
     return res.json(updated)
