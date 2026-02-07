@@ -54,7 +54,7 @@ export async function getProduct(req: Request, res: Response) {
 
 export async function createProduct(req: Request, res: Response) {
   try {
-    const { name, slug, price, comparePrice, image, images, description, category, subcategory, inventory, inStock, featured, sizes, colors, material, care, servings, features } = req.body
+    const { name, slug, price, comparePrice, image, images, description, category, subcategory, inventory, inStock, featured, sizes, colors, material, care, servings, features, shippingType, shippingAmount } = req.body
     
     if (!name || !slug || !price) {
       return res.status(400).json({ message: 'Name, slug, and price are required' })
@@ -94,6 +94,8 @@ export async function createProduct(req: Request, res: Response) {
         care,
         servings,
         features,
+        shipping_type: shippingType || 'free',
+        shipping_amount: shippingAmount || 0,
       }])
       .select()
       .single()
@@ -119,10 +121,12 @@ export async function updateProduct(req: Request, res: Response) {
     const dbUpdates: any = {}
     if (updates.comparePrice !== undefined) dbUpdates.compare_price = updates.comparePrice
     if (updates.inStock !== undefined) dbUpdates.in_stock = updates.inStock
+    if (updates.shippingType !== undefined) dbUpdates.shipping_type = updates.shippingType
+    if (updates.shippingAmount !== undefined) dbUpdates.shipping_amount = updates.shippingAmount
     
     // Copy over other fields
     Object.keys(updates).forEach(key => {
-      if (!['comparePrice', 'inStock'].includes(key)) {
+      if (!['comparePrice', 'inStock', 'shippingType', 'shippingAmount'].includes(key)) {
         dbUpdates[key] = updates[key]
       }
     })
