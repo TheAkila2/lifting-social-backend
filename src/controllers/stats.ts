@@ -94,15 +94,6 @@ export async function getShopStats(req: AuthRequest, res: Response) {
       averageRating = Math.round((sum / reviewsData.length) * 10) / 10
     }
 
-    // Get total wishlist items count
-    const { count: totalWishlistItems, error: wishlistError } = await supabase
-      .from('wishlist')
-      .select('*', { count: 'exact', head: true })
-
-    if (wishlistError) {
-      console.error('Error counting wishlist items:', wishlistError)
-    }
-
     // Get recent orders (last 5)
     const { data: recentOrders, error: recentError } = await supabase
       .from('orders')
@@ -123,9 +114,6 @@ export async function getShopStats(req: AuthRequest, res: Response) {
       reviews: {
         total: totalReviews || 0,
         averageRating
-      },
-      wishlist: {
-        totalItems: totalWishlistItems || 0
       },
       recentOrders: recentOrders || []
     })

@@ -14,7 +14,6 @@ import * as chatCtrl from './controllers/chat'
 import * as rssCtrl from './controllers/rss'
 import * as eventRegCtrl from './controllers/eventRegistrations'
 import * as wlSystemCtrl from './controllers/wlSystemSync'
-import * as wishlistCtrl from './controllers/wishlist'
 import * as reviewsCtrl from './controllers/reviews'
 import { requireAuth, requireAdmin } from './middleware/auth'
 
@@ -104,8 +103,6 @@ router.put('/api/profile/shipping', requireAuth, profileCtrl.updateShippingAddre
 router.put('/api/profile/billing', requireAuth, profileCtrl.updateBillingAddress)
 router.put('/api/profile/notifications', requireAuth, profileCtrl.updateNotifications)
 router.post('/api/profile/password', requireAuth, profileCtrl.changePassword)
-router.post('/api/profile/wishlist', requireAuth, profileCtrl.toggleWishlist)
-router.get('/api/profile/wishlist', requireAuth, profileCtrl.getWishlist)
 
 // Orders (authenticated users)
 router.post('/api/orders', requireAuth, ordersCtrl.createOrder)
@@ -113,12 +110,6 @@ router.get('/api/orders', requireAuth, ordersCtrl.getUserOrders)
 router.get('/api/orders/:id', requireAuth, ordersCtrl.getOrder)
 router.post('/api/orders/:id/reorder', requireAuth, ordersCtrl.reorder)
 router.post('/api/orders/:id/cancel', requireAuth, ordersCtrl.cancelOrder)
-
-// Wishlist (authenticated users)
-router.get('/api/wishlist', requireAuth, wishlistCtrl.getWishlist)
-router.post('/api/wishlist', requireAuth, wishlistCtrl.addToWishlist)
-router.delete('/api/wishlist/:productId', requireAuth, wishlistCtrl.removeFromWishlist)
-router.get('/api/wishlist/check/:productId', wishlistCtrl.checkWishlistStatus)
 
 // Reviews (public reads, authenticated writes)
 router.get('/api/reviews/product/:productId', reviewsCtrl.getProductReviews)
