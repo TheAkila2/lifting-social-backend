@@ -81,6 +81,7 @@ export async function registerForEvent(req: Request, res: Response) {
       // Team registration fields (NEW)
       isTeamRegistration,
       teamName,
+      teamCode,
       teamManagerName,
       teamManagerPhone,
       teamManagerEmail,
@@ -203,6 +204,7 @@ export async function registerForEvent(req: Request, res: Response) {
     // Team registration fields
     if (isTeamRegistration) {
       registrationData.club_name = teamName
+      registrationData.team_code = teamCode || null
       registrationData.team_manager_name = teamManagerName
       registrationData.team_manager_phone = teamManagerPhone
       registrationData.team_manager_email = teamManagerEmail || null
