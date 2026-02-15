@@ -15,6 +15,7 @@ import * as rssCtrl from './controllers/rss'
 import * as eventRegCtrl from './controllers/eventRegistrations'
 import * as wlSystemCtrl from './controllers/wlSystemSync'
 import * as reviewsCtrl from './controllers/reviews'
+import * as galleryCtrl from './controllers/gallery'
 import { requireAuth, requireAdmin } from './middleware/auth'
 
 const router = Router()
@@ -209,5 +210,13 @@ router.post('/api/wl-system/sync/registrations', requireAdmin, wlSystemCtrl.sync
 // WL-System Query Endpoints (public/authenticated)
 router.get('/api/wl-system/sync/status/:eventId', requireAuth, wlSystemCtrl.getSyncStatus)
 router.get('/api/wl-system/scoreboard/:eventId', wlSystemCtrl.getLiveScoreboard)
+
+// Gallery Images (public reads, admin-only writes)
+router.get('/api/gallery', galleryCtrl.listGalleryImages)
+router.get('/api/gallery/:id', galleryCtrl.getGalleryImage)
+router.post('/api/gallery', requireAdmin, galleryCtrl.createGalleryImage)
+router.put('/api/gallery/:id', requireAdmin, galleryCtrl.updateGalleryImage)
+router.delete('/api/gallery/:id', requireAdmin, galleryCtrl.deleteGalleryImage)
+router.post('/api/gallery/reorder', requireAdmin, galleryCtrl.reorderGalleryImages)
 
 export default router
