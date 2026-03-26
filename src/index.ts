@@ -4,7 +4,7 @@ import { createServer } from 'http'
 import routes from './routes'
 import { PORT } from './config'
 import { testConnection } from './utils/db'
-// import { startRSSCronJob } from './services/cron'
+import { startRSSCronJob } from './services/cron'
 import { initializeWebSocket } from './services/websocket'
 
 async function main() {
@@ -47,8 +47,14 @@ async function main() {
     console.log(`API listening on http://localhost:${PORT}`)
     console.log(`WebSocket available at ws://localhost:${PORT}`)
     
-    // Start RSS feed cron job (every 30 minutes)
-    // startRSSCronJob('*/30 * * * *')
+    // Start RSS feed cron job if enabled
+    const rssCronEnabled = process.env.ENABLE_RSS_CRON !== 'false'
+    if (rssCronEnabled) {
+      const schedule = process.env.RSS_CRON_SCHEDULE || '0 */6 * * *'
+      startRSSCronJob(schedule)
+    } else {
+      console.log('RSS cron job disabled (set ENABLE_RSS_CRON to enable)')
+    }
   })
 }
 

@@ -1,7 +1,7 @@
 import { Request, Response } from 'express'
 import { getSupabaseClient } from '../utils/db'
 import { updateAllRSSFeeds, updateSingleRSSFeed } from '../services/rss'
-// import { triggerRSSUpdate, getRSSCronStatus } from '../services/cron'
+import { triggerRSSUpdate, getRSSCronStatus } from '../services/cron'
 
 /**
  * Get all RSS feeds
@@ -136,9 +136,6 @@ export async function deleteRSSFeed(req: Request, res: Response) {
  * Manually trigger RSS feed update for all feeds
  */
 export async function refreshAllFeeds(req: Request, res: Response) {
-  // Temporarily disabled - cron service moved
-  return res.status(503).json({ message: 'RSS refresh temporarily unavailable' })
-  /*
   try {
     const result = await triggerRSSUpdate()
 
@@ -151,7 +148,6 @@ export async function refreshAllFeeds(req: Request, res: Response) {
   } catch (error: any) {
     return res.status(500).json({ message: 'Failed to refresh RSS feeds', error: error.message })
   }
-  */
 }
 
 /**
@@ -175,14 +171,10 @@ export async function refreshSingleFeed(req: Request, res: Response) {
  * Get cron job status
  */
 export async function getCronStatus(req: Request, res: Response) {
-  // Temporarily disabled - cron service moved
-  return res.status(503).json({ message: 'Cron status temporarily unavailable' })
-  /*
   try {
     const status = getRSSCronStatus()
     return res.json(status)
   } catch (error: any) {
     return res.status(500).json({ message: 'Failed to get cron status', error: error.message })
   }
-  */
 }

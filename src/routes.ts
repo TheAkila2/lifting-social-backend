@@ -1,6 +1,8 @@
 import { Router } from 'express'
 import * as authCtrl from './controllers/auth'
 import * as productsCtrl from './controllers/products'
+import * as bundlesCtrl from './controllers/bundles'
+import * as bundleProductsCtrl from './controllers/bundleProducts'
 import * as uploadsCtrl from './controllers/uploads'
 import * as paymentsCtrl from './controllers/payments'
 import * as storiesCtrl from './controllers/stories'
@@ -34,6 +36,21 @@ router.post('/api/products', requireAdmin, productsCtrl.createProduct)
 router.put('/api/products/:id', requireAdmin, productsCtrl.updateProduct)
 router.delete('/api/products/:id', requireAdmin, productsCtrl.deleteProduct)
 router.post('/api/admin/fix-products-stock', requireAdmin, productsCtrl.fixProductsStock)
+
+// Bundles (public reads, admin-only writes)
+router.get('/api/bundles', bundlesCtrl.listBundles)
+router.get('/api/bundles/:id', bundlesCtrl.getBundle)
+router.post('/api/bundles', requireAdmin, bundlesCtrl.createBundle)
+router.put('/api/bundles/:id', requireAdmin, bundlesCtrl.updateBundle)
+router.delete('/api/bundles/:id', requireAdmin, bundlesCtrl.deleteBundle)
+
+// Bundle Products (independent section - separate products just for bundles)
+router.get('/api/bundle-products', bundleProductsCtrl.listBundleProducts)
+router.get('/api/bundle-products/search', bundleProductsCtrl.searchBundleProducts)
+router.get('/api/bundle-products/:id', bundleProductsCtrl.getBundleProduct)
+router.post('/api/bundle-products', requireAdmin, bundleProductsCtrl.createBundleProduct)
+router.put('/api/bundle-products/:id', requireAdmin, bundleProductsCtrl.updateBundleProduct)
+router.delete('/api/bundle-products/:id', requireAdmin, bundleProductsCtrl.deleteBundleProduct)
 
 // Stories (public reads, admin-only writes)
 router.get('/api/stories', storiesCtrl.listStories)
