@@ -16,6 +16,8 @@ export const syncCompetitionFromWLSystem = async (req: Request, res: Response) =
       wl_competition_id,
       title,
       description,
+      details,
+      competition_details,
       location,
       venue,
       start_date,
@@ -37,6 +39,9 @@ export const syncCompetitionFromWLSystem = async (req: Request, res: Response) =
       image_url,
       config
     } = req.body;
+
+    // Support both legacy and explicit details fields from WL-System.
+    const websiteDescription = description || details || competition_details || '';
 
     // Validate required fields
     if (!wl_competition_id || !title || !start_date) {
@@ -61,7 +66,7 @@ export const syncCompetitionFromWLSystem = async (req: Request, res: Response) =
       // Update existing competition
       const updatePayload: any = {
         title,
-        description,
+        description: websiteDescription,
         location,
         venue,
         start_date,
@@ -104,7 +109,7 @@ export const syncCompetitionFromWLSystem = async (req: Request, res: Response) =
       const insertPayload: any = {
         wl_system_competition_id: wl_competition_id,
         title,
-        description,
+        description: websiteDescription,
         location,
         venue,
         start_date,
