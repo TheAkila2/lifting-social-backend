@@ -36,6 +36,8 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const express_1 = require("express");
 const authCtrl = __importStar(require("./controllers/auth"));
 const productsCtrl = __importStar(require("./controllers/products"));
+const bundlesCtrl = __importStar(require("./controllers/bundles"));
+const bundleProductsCtrl = __importStar(require("./controllers/bundleProducts"));
 const uploadsCtrl = __importStar(require("./controllers/uploads"));
 const paymentsCtrl = __importStar(require("./controllers/payments"));
 const storiesCtrl = __importStar(require("./controllers/stories"));
@@ -50,6 +52,7 @@ const rssCtrl = __importStar(require("./controllers/rss"));
 const eventRegCtrl = __importStar(require("./controllers/eventRegistrations"));
 const wlSystemCtrl = __importStar(require("./controllers/wlSystemSync"));
 const reviewsCtrl = __importStar(require("./controllers/reviews"));
+const galleryCtrl = __importStar(require("./controllers/gallery"));
 const auth_1 = require("./middleware/auth");
 const router = (0, express_1.Router)();
 // Auth
@@ -65,6 +68,19 @@ router.post('/api/products', auth_1.requireAdmin, productsCtrl.createProduct);
 router.put('/api/products/:id', auth_1.requireAdmin, productsCtrl.updateProduct);
 router.delete('/api/products/:id', auth_1.requireAdmin, productsCtrl.deleteProduct);
 router.post('/api/admin/fix-products-stock', auth_1.requireAdmin, productsCtrl.fixProductsStock);
+// Bundles (public reads, admin-only writes)
+router.get('/api/bundles', bundlesCtrl.listBundles);
+router.get('/api/bundles/:id', bundlesCtrl.getBundle);
+router.post('/api/bundles', auth_1.requireAdmin, bundlesCtrl.createBundle);
+router.put('/api/bundles/:id', auth_1.requireAdmin, bundlesCtrl.updateBundle);
+router.delete('/api/bundles/:id', auth_1.requireAdmin, bundlesCtrl.deleteBundle);
+// Bundle Products (independent section - separate products just for bundles)
+router.get('/api/bundle-products', bundleProductsCtrl.listBundleProducts);
+router.get('/api/bundle-products/search', bundleProductsCtrl.searchBundleProducts);
+router.get('/api/bundle-products/:id', bundleProductsCtrl.getBundleProduct);
+router.post('/api/bundle-products', auth_1.requireAdmin, bundleProductsCtrl.createBundleProduct);
+router.put('/api/bundle-products/:id', auth_1.requireAdmin, bundleProductsCtrl.updateBundleProduct);
+router.delete('/api/bundle-products/:id', auth_1.requireAdmin, bundleProductsCtrl.deleteBundleProduct);
 // Stories (public reads, admin-only writes)
 router.get('/api/stories', storiesCtrl.listStories);
 router.get('/api/stories/:slug', storiesCtrl.getStory);
@@ -109,6 +125,48 @@ router.put('/api/coaches/:id', auth_1.requireAdmin, coachesCtrl.updateCoach);
 router.delete('/api/coaches/:id', auth_1.requireAdmin, coachesCtrl.deleteCoach);
 // Health
 router.get('/api/health', (_req, res) => res.json({ ok: true, now: Date.now() }));
+// Test email endpoint (for debugging)
+router.post('/api/test-email', async (req, res) => {
+    try {
+        const { sendEmail } = await Promise.resolve().then(() => __importStar(require('./services/email')));
+        const { sendRegistrationConfirmation, sendRegistrationApproval } = await Promise.resolve().then(() => __importStar(require('./services/competitionEmails')));
+        console.log('🧪 Testing email functions...');
+        // Test 1: Basic email
+        const result1 = await sendEmail({
+            to: process.env.EMAIL_USER || 'test@example.com',
+            subject: 'Test Email from Backend',
+            html: '<h1>Backend Email Test</h1><p>If you see this, the email system is working!</p>'
+        });
+        console.log('✅ Basic email result:', result1);
+        // Test 2: Registration confirmation
+        const result2 = await sendRegistrationConfirmation({
+            userEmail: process.env.EMAIL_USER || 'test@example.com',
+            athleteName: 'Test Athlete',
+            competitionName: 'Test Competition 2026',
+            competitionDate: 'Saturday, February 15, 2026',
+            competitionLocation: 'Colombo, Sri Lanka',
+            registrationType: 'individual',
+            weightCategory: '73kg',
+            ageCategory: 'Senior'
+        });
+        console.log('✅ Registration confirmation result:', result2);
+        // Test 3: Registration approval
+        const result3 = await sendRegistrationApproval({
+            userEmail: process.env.EMAIL_USER || 'test@example.com',
+            athleteName: 'Test Athlete',
+            competitionName: 'Test Competition 2026',
+            competitionDate: 'Saturday, February 15, 2026',
+            preliminaryEntryOpen: true,
+            preliminaryStartDate: 'February 8, 2026'
+        });
+        console.log('✅ Registration approval result:', result3);
+        res.json({ success: true, results: { basic: result1, confirmation: result2, approval: result3 } });
+    }
+    catch (error) {
+        console.error('❌ Test email error:', error);
+        res.status(500).json({ success: false, error: error.message, stack: error.stack });
+    }
+});
 // Stats (public endpoint)
 router.get('/api/stats', statsCtrl.getStats);
 router.get('/api/admin/stats/shop', auth_1.requireAdmin, statsCtrl.getShopStats);
@@ -173,4 +231,11 @@ router.post('/api/wl-system/sync/registrations', auth_1.requireAdmin, wlSystemCt
 // WL-System Query Endpoints (public/authenticated)
 router.get('/api/wl-system/sync/status/:eventId', auth_1.requireAuth, wlSystemCtrl.getSyncStatus);
 router.get('/api/wl-system/scoreboard/:eventId', wlSystemCtrl.getLiveScoreboard);
+// Gallery Images (public reads, admin-only writes)
+router.get('/api/gallery', galleryCtrl.listGalleryImages);
+router.get('/api/gallery/:id', galleryCtrl.getGalleryImage);
+router.post('/api/gallery', auth_1.requireAdmin, galleryCtrl.createGalleryImage);
+router.put('/api/gallery/:id', auth_1.requireAdmin, galleryCtrl.updateGalleryImage);
+router.delete('/api/gallery/:id', auth_1.requireAdmin, galleryCtrl.deleteGalleryImage);
+router.post('/api/gallery/reorder', auth_1.requireAdmin, galleryCtrl.reorderGalleryImages);
 exports.default = router;

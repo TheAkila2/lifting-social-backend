@@ -11,7 +11,9 @@ const syncCompetitionFromWLSystem = async (req, res) => {
     const startTime = Date.now();
     const supabase = (0, db_1.getSupabaseClient)();
     try {
-        const { wl_competition_id, title, description, location, venue, start_date, end_date, registration_deadline, preliminary_entry_start, preliminary_entry_end, final_entry_start, final_entry_end, weight_categories, age_categories, sanctioning_body, competition_level, max_participants, entry_fee, require_medical_clearance, competition_rules, cover_image, image_url, config } = req.body;
+        const { wl_competition_id, title, description, details, competition_details, location, venue, start_date, end_date, registration_deadline, preliminary_entry_start, preliminary_entry_end, final_entry_start, final_entry_end, weight_categories, age_categories, sanctioning_body, competition_level, max_participants, entry_fee, require_medical_clearance, competition_rules, cover_image, image_url, config } = req.body;
+        // Support both legacy and explicit details fields from WL-System.
+        const websiteDescription = description || details || competition_details || '';
         // Validate required fields
         if (!wl_competition_id || !title || !start_date) {
             return res.status(400).json({
@@ -31,7 +33,7 @@ const syncCompetitionFromWLSystem = async (req, res) => {
             // Update existing competition
             const updatePayload = {
                 title,
-                description,
+                description: websiteDescription,
                 location,
                 venue,
                 start_date,
@@ -73,7 +75,7 @@ const syncCompetitionFromWLSystem = async (req, res) => {
             const insertPayload = {
                 wl_system_competition_id: wl_competition_id,
                 title,
-                description,
+                description: websiteDescription,
                 location,
                 venue,
                 start_date,

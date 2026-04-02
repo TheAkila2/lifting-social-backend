@@ -23,6 +23,7 @@ exports.removeTeamMember = removeTeamMember;
 exports.updateRegistration = updateRegistration;
 exports.deleteRegistration = deleteRegistration;
 const db_1 = require("../utils/db");
+const competitionEmails_1 = require("../services/competitionEmails");
 // Weight categories for IWF standards (2024)
 exports.WEIGHT_CATEGORIES = {
     male: ['55', '61', '67', '73', '81', '89', '96', '102', '109', '+109'],
@@ -38,7 +39,7 @@ async function getMyRegistrations(req, res) {
             .select(`
         *,
         competition:competitions (
-          id, name, slug, date, location, registration_open, preliminary_entry_open, final_entry_open, preliminary_entry_start, preliminary_entry_end, final_entry_start, final_entry_end
+          id, name, slug, date, location, image_url, registration_open, preliminary_entry_open, final_entry_open, preliminary_entry_start, preliminary_entry_end, final_entry_start, final_entry_end
         )
       `)
             .eq('user_id', userId)
@@ -86,7 +87,7 @@ async function registerForEvent(req, res) {
         const userId = req.user.id;
         const { competitionId, 
         // Team registration fields (NEW)
-        isTeamRegistration, teamName, teamManagerName, teamManagerPhone, teamManagerEmail, teamSize, 
+        isTeamRegistration, teamName, teamCode, teamManagerName, teamManagerPhone, teamManagerEmail, teamSize, 
         // Individual athlete fields (only for non-team registrations)
         weightCategory, gender, ageCategory, dateOfBirth, nationality, 
         // Legacy fields for backwards compatibility
@@ -179,6 +180,7 @@ async function registerForEvent(req, res) {
         // Team registration fields
         if (isTeamRegistration) {
             registrationData.club_name = teamName;
+            registrationData.team_code = teamCode || null;
             registrationData.team_manager_name = teamManagerName;
             registrationData.team_manager_phone = teamManagerPhone;
             registrationData.team_manager_email = teamManagerEmail || null;
@@ -214,11 +216,35 @@ async function registerForEvent(req, res) {
                 registrationData.coach_email = coachEmail;
         }
         console.log('💾 Creating registration with data:', JSON.stringify(registrationData, null, 2));
-        const { data: registration, error: regError } = await supabase
+        let { data: registration, error: regError } = await supabase
             .from('event_registrations')
             .insert([registrationData])
             .select()
             .single();
+        // Backward compatibility: some older DBs still enforce team_code VARCHAR(3).
+        // Retry with legacy-safe payload instead of failing the user registration.
+        if (regError &&
+            isTeamRegistration &&
+            teamCode &&
+            teamCode.length > 3 &&
+            regError.code === '22001' &&
+            /team_code|character varying\(3\)|value too long/i.test(`${String(regError.message || '')} ${String(regError.details || '')}`)) {
+            console.warn('⚠️ Legacy team_code length detected, retrying registration with fallback');
+            const fallbackData = {
+                ...registrationData,
+                team_code: teamCode.slice(0, 3),
+                athlete_notes: registrationData.athlete_notes
+                    ? `${registrationData.athlete_notes}\nOriginal team code: ${teamCode}`
+                    : `Original team code: ${teamCode}`
+            };
+            const retryResult = await supabase
+                .from('event_registrations')
+                .insert([fallbackData])
+                .select()
+                .single();
+            registration = retryResult.data;
+            regError = retryResult.error;
+        }
         if (regError) {
             console.error('❌ Registration error:', regError);
             return res.status(500).json({ message: 'Failed to register', error: regError.message });
@@ -229,6 +255,43 @@ async function registerForEvent(req, res) {
             .from('competitions')
             .update({ current_participants: (competition.current_participants || 0) + 1 })
             .eq('id', compId);
+        // Send confirmation email
+        try {
+            console.log('📧 Attempting to send registration confirmation email...');
+            const { data: user, error: userError } = await supabase
+                .from('website_users')
+                .select('email, name')
+                .eq('id', userId)
+                .single();
+            if (userError) {
+                console.error('❌ Error fetching user for email:', userError);
+            }
+            else if (user && user.email) {
+                console.log('📧 User found:', user.email);
+                const emailResult = await (0, competitionEmails_1.sendRegistrationConfirmation)({
+                    userEmail: user.email,
+                    athleteName: user.name || 'Athlete',
+                    competitionName: competition.name,
+                    competitionDate: new Date(competition.date).toLocaleDateString('en-US', {
+                        weekday: 'long', month: 'long', day: 'numeric', year: 'numeric'
+                    }),
+                    competitionLocation: competition.location || 'TBD',
+                    registrationType: isTeamRegistration ? 'team' : 'individual',
+                    teamName: teamName || clubName,
+                    weightCategory,
+                    ageCategory
+                });
+                console.log('📧 Registration confirmation email result:', emailResult);
+                console.log('✅ Registration confirmation email sent to:', user.email);
+            }
+            else {
+                console.log('⚠️ User found but no email address');
+            }
+        }
+        catch (emailError) {
+            console.error('❌ Failed to send confirmation email:', emailError);
+            // Don't fail registration if email fails
+        }
         console.log('✅ Registration complete, returning response');
         return res.status(201).json(registration);
     }
@@ -309,12 +372,14 @@ async function submitPreliminaryEntry(req, res) {
         if (!allowedStatuses.includes(registration.status)) {
             return res.status(400).json({ message: 'Cannot submit preliminary entry at this stage' });
         }
-        // Delete existing preliminary athletes only if needed (to replace with new data)
-        // Note: This preserves data between stages - athletes data is kept for reference
-        await supabase
-            .from('preliminary_entry_athletes')
-            .delete()
-            .eq('registration_id', id);
+        // Delete existing preliminary athletes to replace with new data
+        // Only delete if we're replacing, not if we're just updating registration info
+        if (athletes && athletes.length > 0) {
+            await supabase
+                .from('preliminary_entry_athletes')
+                .delete()
+                .eq('registration_id', id);
+        }
         // Update registration - preserve existing fields where not provided
         const updateData = {
             status: 'preliminary_pending',
@@ -488,6 +553,7 @@ async function submitFinalEntry(req, res) {
         if (athletes && athletes.length > 0) {
             console.log(`📝 Updating ${athletes.length} athletes with weight category and best total`);
             console.log('📝 Athletes data:', JSON.stringify(athletes, null, 2));
+            // Batch update all athletes at once instead of looping
             for (const athlete of athletes) {
                 console.log(`📝 Updating athlete ${athlete.competitor_number}:`, {
                     weight_category: athlete.weight_category,
@@ -503,6 +569,7 @@ async function submitFinalEntry(req, res) {
                     .eq('competitor_number', athlete.competitor_number);
                 if (athleteError) {
                     console.error('❌ Error updating athlete:', athleteError);
+                    return res.status(500).json({ message: `Failed to update athlete ${athlete.competitor_number}` });
                 }
                 else {
                     console.log(`✅ Updated athlete ${athlete.competitor_number} successfully`);
@@ -601,6 +668,16 @@ async function updateRegistrationStatus(req, res) {
         const { id } = req.params;
         const { status, adminNotes, lotNumber, sessionNumber, groupNumber } = req.body;
         const supabase = (0, db_1.getSupabaseClient)();
+        // Get current registration before update
+        const { data: currentReg } = await supabase
+            .from('event_registrations')
+            .select(`
+        *,
+        competition:competitions (id, name, date, location, preliminary_entry_open, final_entry_open, final_entry_start, preliminary_entry_start),
+        user:website_users!user_id (id, email, full_name)
+      `)
+            .eq('id', id)
+            .single();
         const updates = { status };
         if (adminNotes)
             updates.admin_notes = adminNotes;
@@ -622,6 +699,95 @@ async function updateRegistrationStatus(req, res) {
             .single();
         if (error || !updated) {
             return res.status(404).json({ message: 'Registration not found' });
+        }
+        // Send email notifications
+        console.log('📧 Checking if should send email notification...');
+        console.log('Current status:', currentReg?.status, '→ New status:', status);
+        console.log('User email:', currentReg?.user?.email);
+        if (currentReg && currentReg.user && currentReg.user.email && currentReg.competition) {
+            const userEmail = currentReg.user.email;
+            const athleteName = currentReg.user.full_name || 'Athlete';
+            const competitionName = currentReg.competition.name;
+            const competitionDate = new Date(currentReg.competition.date).toLocaleDateString('en-US', {
+                weekday: 'long', month: 'long', day: 'numeric', year: 'numeric'
+            });
+            try {
+                // Initial registration approved
+                console.log('📧 Checking registration approval condition:', status === 'registered', currentReg.status === 'pending');
+                if (status === 'registered' && currentReg.status === 'pending') {
+                    const preliminaryStartDate = currentReg.competition.preliminary_entry_start
+                        ? new Date(currentReg.competition.preliminary_entry_start).toLocaleDateString('en-US', {
+                            month: 'long', day: 'numeric', year: 'numeric'
+                        })
+                        : undefined;
+                    console.log('📧 Sending registration approval email...');
+                    const result = await (0, competitionEmails_1.sendRegistrationApproval)({
+                        userEmail,
+                        athleteName,
+                        competitionName,
+                        competitionDate,
+                        preliminaryEntryOpen: currentReg.competition.preliminary_entry_open || false,
+                        preliminaryStartDate
+                    });
+                    console.log('📧 Registration approval email result:', result);
+                    console.log('✅ Registration approval email sent to:', userEmail);
+                }
+                // Preliminary entry approved
+                else if (status === 'preliminary_approved' && currentReg.status === 'preliminary_pending') {
+                    const finalStartDate = currentReg.competition.final_entry_start
+                        ? new Date(currentReg.competition.final_entry_start).toLocaleDateString('en-US', {
+                            month: 'long', day: 'numeric', year: 'numeric'
+                        })
+                        : undefined;
+                    await (0, competitionEmails_1.sendPreliminaryApproval)({
+                        userEmail,
+                        athleteName,
+                        competitionName,
+                        entryTotal: updated.entry_total || currentReg.entry_total || 0,
+                        finalEntryOpen: currentReg.competition.final_entry_open || false,
+                        finalStartDate
+                    });
+                    console.log('📧 Preliminary approval email sent to:', userEmail);
+                }
+                // Preliminary entry declined
+                else if (status === 'preliminary_declined') {
+                    await (0, competitionEmails_1.sendEntryDeclined)({
+                        userEmail,
+                        athleteName,
+                        competitionName,
+                        entryType: 'preliminary',
+                        reason: adminNotes,
+                        canResubmit: true
+                    });
+                    console.log('📧 Preliminary declined email sent to:', userEmail);
+                }
+                // Final entry approved
+                else if (status === 'final_approved' && currentReg.status === 'final_pending') {
+                    await (0, competitionEmails_1.sendFinalEntryApproval)({
+                        userEmail,
+                        athleteName,
+                        competitionName,
+                        competitionDate
+                    });
+                    console.log('📧 Final entry approval email sent to:', userEmail);
+                }
+                // Final entry declined
+                else if (status === 'final_declined') {
+                    await (0, competitionEmails_1.sendEntryDeclined)({
+                        userEmail,
+                        athleteName,
+                        competitionName,
+                        entryType: 'final',
+                        reason: adminNotes,
+                        canResubmit: true
+                    });
+                    console.log('📧 Final entry declined email sent to:', userEmail);
+                }
+            }
+            catch (emailError) {
+                console.error('❌ Failed to send notification email:', emailError);
+                // Don't fail the status update if email fails
+            }
         }
         return res.json(updated);
     }

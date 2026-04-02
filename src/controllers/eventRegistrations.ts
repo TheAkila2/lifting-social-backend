@@ -240,12 +240,44 @@ export async function registerForEvent(req: Request, res: Response) {
 
     console.log('💾 Creating registration with data:', JSON.stringify(registrationData, null, 2))
 
-    const { data: registration, error: regError } = await supabase
+    let { data: registration, error: regError } = await supabase
       .from('event_registrations')
       .insert([registrationData])
       .select()
       .single()
-    
+
+    // Backward compatibility: some older DBs still enforce team_code VARCHAR(3).
+    // Retry with legacy-safe payload instead of failing the user registration.
+    if (
+      regError &&
+      isTeamRegistration &&
+      teamCode &&
+      teamCode.length > 3 &&
+      regError.code === '22001' &&
+      /team_code|character varying\(3\)|value too long/i.test(
+        `${String(regError.message || '')} ${String(regError.details || '')}`
+      )
+    ) {
+      console.warn('⚠️ Legacy team_code length detected, retrying registration with fallback')
+
+      const fallbackData = {
+        ...registrationData,
+        team_code: teamCode.slice(0, 3),
+        athlete_notes: registrationData.athlete_notes
+          ? `${registrationData.athlete_notes}\nOriginal team code: ${teamCode}`
+          : `Original team code: ${teamCode}`
+      }
+
+      const retryResult = await supabase
+        .from('event_registrations')
+        .insert([fallbackData])
+        .select()
+        .single()
+
+      registration = retryResult.data
+      regError = retryResult.error
+    }
+
     if (regError) {
       console.error('❌ Registration error:', regError)
       return res.status(500).json({ message: 'Failed to register', error: regError.message })
