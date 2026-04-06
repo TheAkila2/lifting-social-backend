@@ -161,7 +161,7 @@ async function getAvailableProducts(req, res) {
         if (bundleProductIds.length > 0) {
             query = query.not('id', 'in', `(${bundleProductIds.join(',')})`);
         }
-        const { data: products, error } = query;
+        const { data: products, error } = await query;
         if (error)
             throw error;
         return res.json(toCamelCase(products || []));

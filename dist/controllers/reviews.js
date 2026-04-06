@@ -10,6 +10,7 @@ exports.getAllReviews = getAllReviews;
 exports.adminDeleteReview = adminDeleteReview;
 exports.getReviewStats = getReviewStats;
 const supabase_1 = require("../lib/supabase");
+const db_1 = require("../utils/db");
 /**
  * Get all reviews for a specific product with user information
  */
@@ -293,7 +294,7 @@ async function checkUserReview(req, res) {
 async function getAllReviews(req, res) {
     try {
         const { rating, productId } = req.query;
-        const supabase = getSupabaseClient();
+        const supabase = (0, db_1.getSupabaseClient)();
         let query = supabase
             .from('reviews')
             .select(`
@@ -327,7 +328,7 @@ async function getAllReviews(req, res) {
 async function adminDeleteReview(req, res) {
     try {
         const reviewId = req.params.reviewId;
-        const supabase = getSupabaseClient();
+        const supabase = (0, db_1.getSupabaseClient)();
         const { error } = await supabase
             .from('reviews')
             .delete()
@@ -346,7 +347,7 @@ async function adminDeleteReview(req, res) {
 // Admin: Get review statistics
 async function getReviewStats(req, res) {
     try {
-        const supabase = getSupabaseClient();
+        const supabase = (0, db_1.getSupabaseClient)();
         // Get total reviews count
         const { count: totalReviews, error: countError } = await supabase
             .from('reviews')
@@ -384,7 +385,7 @@ async function getReviewStats(req, res) {
             1: 0
         };
         if (ratingData) {
-            ratingData.forEach(review => {
+            ratingData.forEach((review) => {
                 ratingDistribution[review.rating]++;
             });
         }

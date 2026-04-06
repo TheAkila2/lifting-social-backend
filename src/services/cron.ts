@@ -1,7 +1,7 @@
 import cron from 'node-cron'
 import { updateAllRSSFeeds } from './rss'
 
-let cronJob: cron.ScheduledTask | null = null
+let cronJob: any = null
 
 // Start RSS feed update cron job; default every 6 hours
 export function startRSSCronJob(schedule: string = '0 */6 * * *') {

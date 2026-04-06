@@ -1,5 +1,10 @@
 import { Request, Response } from 'express'
 import { supabase } from '../lib/supabase'
+import { getSupabaseClient } from '../utils/db'
+
+export interface AuthRequest extends Request {
+  user?: any;
+}
 
 /**
  * Get all reviews for a specific product with user information
@@ -408,7 +413,7 @@ export async function getReviewStats(req: AuthRequest, res: Response) {
 
     let averageRating = 0
     if (avgData && avgData.length > 0) {
-      const sum = avgData.reduce((acc, review) => acc + review.rating, 0)
+      const sum = avgData.reduce((acc: number, review: any) => acc + review.rating, 0)
       averageRating = sum / avgData.length
     }
 
@@ -431,7 +436,7 @@ export async function getReviewStats(req: AuthRequest, res: Response) {
     }
 
     if (ratingData) {
-      ratingData.forEach(review => {
+      ratingData.forEach((review: any) => {
         ratingDistribution[review.rating as keyof typeof ratingDistribution]++
       })
     }

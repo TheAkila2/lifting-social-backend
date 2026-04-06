@@ -174,10 +174,10 @@ export async function getAvailableProducts(req: Request, res: Response) {
       .select('id, name, category, price, image, in_stock')
     
     if (bundleProductIds.length > 0) {
-      query = query.not('id', 'in', `(${bundleProductIds.join(',')})`)
+      query = query.not('id', 'in', `(${bundleProductIds.join(',')})`) as any
     }
     
-    const { data: products, error } = query
+    const { data: products, error } = await query
     
     if (error) throw error
     
