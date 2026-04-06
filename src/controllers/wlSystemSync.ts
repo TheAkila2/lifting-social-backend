@@ -415,7 +415,7 @@ export const receiveLiveResults = async (req: Request, res: Response) => {
       .from('event_registrations')
       .select('id')
       .eq('event_id', event.id)
-      .eq('wl_athlete_id', wl_athlete_id)
+      .or(`wl_athlete_id.eq.${wl_athlete_id},id.eq.${wl_athlete_id}`)
       .single();
 
     if (!registration) {
@@ -536,7 +536,7 @@ export const receiveFinalResults = async (req: Request, res: Response) => {
         .from('event_registrations')
         .select('id')
         .eq('event_id', event.id)
-        .eq('wl_athlete_id', result.wl_athlete_id)
+        .or(`wl_athlete_id.eq.${result.wl_athlete_id},id.eq.${result.wl_athlete_id}`)
         .single();
 
       if (!registration) continue;
@@ -660,7 +660,7 @@ export const updateLiveCompetitionState = async (req: Request, res: Response) =>
         .from('event_registrations')
         .select('id')
         .eq('event_id', event.id)
-        .eq('wl_athlete_id', current_athlete_wl_id)
+        .or(`wl_athlete_id.eq.${current_athlete_wl_id},id.eq.${current_athlete_wl_id}`)
         .single();
       current_athlete_id = currentReg?.id;
     }
@@ -670,7 +670,7 @@ export const updateLiveCompetitionState = async (req: Request, res: Response) =>
         .from('event_registrations')
         .select('id')
         .eq('event_id', event.id)
-        .eq('wl_athlete_id', next_athlete_wl_id)
+        .or(`wl_athlete_id.eq.${next_athlete_wl_id},id.eq.${next_athlete_wl_id}`)
         .single();
       next_athlete_id = nextReg?.id;
     }
@@ -827,6 +827,23 @@ export const getLiveEventsFeed = async (_req: Request, res: Response) => {
 
     if (error) throw error;
 
+    const competitionIds = (competitions || []).map((c: any) => c.id);
+    let syncStatusByCompetitionId: Record<string, string> = {};
+
+    if (competitionIds.length > 0) {
+      const { data: syncedEvents } = await supabase
+        .from('events')
+        .select('wl_system_competition_id, competition_status')
+        .in('wl_system_competition_id', competitionIds);
+
+      syncStatusByCompetitionId = (syncedEvents || []).reduce((acc: Record<string, string>, item: any) => {
+        if (item?.wl_system_competition_id && item?.competition_status) {
+          acc[item.wl_system_competition_id] = item.competition_status;
+        }
+        return acc;
+      }, {});
+    }
+
     const now = new Date();
 
     const mapCompetition = (comp: any) => ({
@@ -837,7 +854,7 @@ export const getLiveEventsFeed = async (_req: Request, res: Response) => {
       venue: comp.venue,
       start_date: comp.date,
       end_date: comp.end_date,
-      status: comp.status,
+      status: syncStatusByCompetitionId[comp.id] || comp.status,
       cover_image: comp.image_url,
     });
 
