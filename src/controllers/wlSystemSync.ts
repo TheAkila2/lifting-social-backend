@@ -821,7 +821,7 @@ export const getLiveEventsFeed = async (_req: Request, res: Response) => {
   try {
     const { data: competitions, error } = await supabase
       .from('competitions')
-      .select('id, name, slug, location, venue, date, end_date, status, image_url')
+      .select('id, name, slug, location, date, end_date, status, image_url')
       .eq('is_published', true)
       .order('date', { ascending: true });
 
@@ -851,7 +851,7 @@ export const getLiveEventsFeed = async (_req: Request, res: Response) => {
       title: comp.name,
       slug: comp.slug || `competition-${comp.id}`,
       location: comp.location,
-      venue: comp.venue,
+      venue: comp.venue || null,
       start_date: comp.date,
       end_date: comp.end_date,
       status: syncStatusByCompetitionId[comp.id] || comp.status,
