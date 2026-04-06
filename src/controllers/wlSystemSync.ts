@@ -821,7 +821,7 @@ export const getLiveEventsFeed = async (_req: Request, res: Response) => {
   try {
     const { data: competitions, error } = await supabase
       .from('competitions')
-      .select('id, name, slug, location, date, end_date, status, image_url')
+      .select('*')
       .eq('is_published', true)
       .order('date', { ascending: true });
 
@@ -848,14 +848,14 @@ export const getLiveEventsFeed = async (_req: Request, res: Response) => {
 
     const mapCompetition = (comp: any) => ({
       id: comp.id,
-      title: comp.name,
+      title: comp.name || comp.title,
       slug: comp.slug || `competition-${comp.id}`,
       location: comp.location,
       venue: comp.venue || null,
-      start_date: comp.date,
-      end_date: comp.end_date,
+      start_date: comp.start_date || comp.date,
+      end_date: comp.end_date || null,
       status: syncStatusByCompetitionId[comp.id] || comp.status,
-      cover_image: comp.image_url,
+      cover_image: comp.cover_image || comp.image_url || null,
     });
 
     const all = (competitions || []).map(mapCompetition);
