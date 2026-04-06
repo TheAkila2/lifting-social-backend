@@ -1,7 +1,63 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getLiveEventsFeed = exports.getLiveScoreboard = exports.getSyncStatus = exports.updateLiveCompetitionState = exports.receiveFinalResults = exports.receiveLiveResults = exports.syncRegistrationsToWLSystem = exports.updateCompetitionStatus = exports.syncCompetitionFromWLSystem = void 0;
+exports.getLiveEventsFeed = exports.getLiveScoreboard = exports.getSyncStatus = exports.syncCompetitionSessions = exports.updateLiveCompetitionState = exports.receiveFinalResults = exports.receiveLiveResults = exports.syncRegistrationsToWLSystem = exports.updateCompetitionStatus = exports.syncCompetitionFromWLSystem = void 0;
 const db_1 = require("../utils/db");
+const resolveOrCreateEventFromWLCompetition = async (supabase, wlCompetitionId) => {
+    if (!wlCompetitionId)
+        return null;
+    // 1) Standard path: event already linked by wl_system_competition_id
+    const { data: linkedEvent } = await supabase
+        .from('events')
+        .select('id')
+        .eq('wl_system_competition_id', wlCompetitionId)
+        .single();
+    if (linkedEvent?.id)
+        return linkedEvent;
+    // 2) Backward-compat path: event id is same as competition id
+    const { data: sameIdEvent } = await supabase
+        .from('events')
+        .select('id, wl_system_competition_id')
+        .eq('id', wlCompetitionId)
+        .single();
+    if (sameIdEvent?.id) {
+        if (!sameIdEvent.wl_system_competition_id) {
+            await supabase
+                .from('events')
+                .update({
+                wl_system_competition_id: wlCompetitionId,
+                last_sync_at: new Date().toISOString(),
+                updated_at: new Date().toISOString(),
+            })
+                .eq('id', sameIdEvent.id);
+        }
+        return { id: sameIdEvent.id };
+    }
+    // 3) Bootstrap path: create a minimal website event from competitions row
+    const { data: competition } = await supabase
+        .from('competitions')
+        .select('id, name, location, date, end_date, status, image_url')
+        .eq('id', wlCompetitionId)
+        .single();
+    if (!competition)
+        return null;
+    const { data: createdEvent } = await supabase
+        .from('events')
+        .insert({
+        wl_system_competition_id: wlCompetitionId,
+        title: competition.name || `Competition ${wlCompetitionId.slice(0, 8)}`,
+        location: competition.location || null,
+        start_date: competition.date || new Date().toISOString(),
+        end_date: competition.end_date || competition.date || null,
+        event_status: competition.status || 'upcoming',
+        competition_status: 'scheduled',
+        sync_status: 'synced',
+        cover_image: competition.image_url || null,
+        last_sync_at: new Date().toISOString(),
+    })
+        .select('id')
+        .single();
+    return createdEvent || null;
+};
 // ==================== COMPETITION SYNC ====================
 /**
  * Webhook endpoint: WL-System creates competition → syncs to website
@@ -332,11 +388,7 @@ const receiveLiveResults = async (req, res) => {
             return res.status(400).json({ error: 'Missing required fields' });
         }
         // Find event
-        const { data: event } = await supabase
-            .from('events')
-            .select('id')
-            .eq('wl_system_competition_id', wl_competition_id)
-            .single();
+        const event = await resolveOrCreateEventFromWLCompetition(supabase, wl_competition_id);
         if (!event) {
             return res.status(404).json({ error: 'Event not found' });
         }
@@ -439,11 +491,7 @@ const receiveFinalResults = async (req, res) => {
             return res.status(400).json({ error: 'wl_competition_id and results array required' });
         }
         // Find event
-        const { data: event } = await supabase
-            .from('events')
-            .select('id')
-            .eq('wl_system_competition_id', wl_competition_id)
-            .single();
+        const event = await resolveOrCreateEventFromWLCompetition(supabase, wl_competition_id);
         if (!event) {
             return res.status(404).json({ error: 'Event not found' });
         }
@@ -533,11 +581,7 @@ const updateLiveCompetitionState = async (req, res) => {
     try {
         const { wl_competition_id, current_session, current_group, current_lift_type, current_athlete_wl_id, current_athlete_name, current_attempt_number, current_weight, timer_running, timer_remaining, referee_decisions, next_athlete_wl_id, next_athlete_name, next_weight, lifting_order } = req.body;
         // Find event
-        const { data: event } = await supabase
-            .from('events')
-            .select('id')
-            .eq('wl_system_competition_id', wl_competition_id)
-            .single();
+        const event = await resolveOrCreateEventFromWLCompetition(supabase, wl_competition_id);
         if (!event) {
             return res.status(404).json({ error: 'Event not found' });
         }
@@ -604,6 +648,67 @@ const updateLiveCompetitionState = async (req, res) => {
     }
 };
 exports.updateLiveCompetitionState = updateLiveCompetitionState;
+/**
+ * Sync available sessions/groups from WL-System for live scoreboard selectors
+ * POST /api/wl-system/sync/sessions
+ */
+const syncCompetitionSessions = async (req, res) => {
+    const supabase = (0, db_1.getSupabaseClient)();
+    try {
+        const { wl_competition_id, sessions } = req.body;
+        if (!wl_competition_id || !Array.isArray(sessions)) {
+            return res.status(400).json({ error: 'wl_competition_id and sessions array are required' });
+        }
+        const resolvedEvent = await resolveOrCreateEventFromWLCompetition(supabase, wl_competition_id);
+        if (!resolvedEvent?.id) {
+            return res.status(404).json({ error: 'Event not found for wl_competition_id' });
+        }
+        const { data: event, error: eventError } = await supabase
+            .from('events')
+            .select('id, wl_system_config')
+            .eq('id', resolvedEvent.id)
+            .single();
+        if (eventError || !event) {
+            return res.status(404).json({ error: 'Event not found for wl_competition_id' });
+        }
+        const sanitizedSessions = sessions
+            .filter((s) => s && (typeof s.session_number === 'number' || typeof s.session_number === 'string'))
+            .map((s) => ({
+            id: s.id || null,
+            name: s.name || null,
+            status: s.status || null,
+            session_number: typeof s.session_number === 'number' ? s.session_number : parseInt(s.session_number, 10),
+            group_number: s.group_number ? String(s.group_number) : null,
+        }))
+            .filter((s) => Number.isFinite(s.session_number));
+        const existingConfig = event.wl_system_config || {};
+        const nextConfig = {
+            ...existingConfig,
+            live_sessions: sanitizedSessions,
+            live_sessions_last_sync: new Date().toISOString(),
+        };
+        const { error: updateError } = await supabase
+            .from('events')
+            .update({
+            wl_system_config: nextConfig,
+            last_sync_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+        })
+            .eq('id', event.id);
+        if (updateError)
+            throw updateError;
+        return res.json({
+            success: true,
+            event_id: event.id,
+            synced_sessions: sanitizedSessions.length,
+        });
+    }
+    catch (error) {
+        console.error('Error syncing competition sessions:', error);
+        return res.status(500).json({ error: 'Failed to sync sessions', details: error.message });
+    }
+};
+exports.syncCompetitionSessions = syncCompetitionSessions;
 // ==================== QUERY ENDPOINTS ====================
 /**
  * Get sync status for an event
@@ -656,10 +761,29 @@ const getLiveScoreboard = async (req, res) => {
     try {
         const { eventId } = req.params;
         const { session, group, category } = req.query;
+        let resolvedEventId = eventId;
+        const { data: resolvedEvent } = await supabase
+            .from('events')
+            .select('id')
+            .or(`id.eq.${eventId},wl_system_competition_id.eq.${eventId}`)
+            .single();
+        if (resolvedEvent?.id) {
+            resolvedEventId = resolvedEvent.id;
+        }
+        else {
+            const autoResolved = await resolveOrCreateEventFromWLCompetition(supabase, eventId);
+            if (autoResolved?.id) {
+                resolvedEventId = autoResolved.id;
+            }
+        }
+        const isMissingTableError = (err, tableName) => {
+            const msg = (err?.message || '').toLowerCase();
+            return msg.includes('schema cache') && msg.includes(`public.${tableName}`.toLowerCase());
+        };
         let query = supabase
             .from('live_scoreboard')
             .select('*')
-            .eq('event_id', eventId);
+            .eq('event_id', resolvedEventId);
         if (session)
             query = query.eq('session_number', parseInt(session));
         if (group)
@@ -667,18 +791,158 @@ const getLiveScoreboard = async (req, res) => {
         if (category)
             query = query.eq('weight_category', category);
         const { data, error } = await query.order('lot_number', { ascending: true });
-        if (error)
-            throw error;
+        let scoreboardRows = data || [];
+        if (error) {
+            if (!isMissingTableError(error, 'live_scoreboard')) {
+                throw error;
+            }
+            // Fallback for deployments without live_scoreboard table.
+            const { data: registrations } = await supabase
+                .from('event_registrations')
+                .select('id, lot_number, session_number, group_number, weight_category, club_name, users:user_id(name)')
+                .eq('event_id', resolvedEventId);
+            const regList = registrations || [];
+            const filteredRegs = regList.filter((reg) => {
+                if (session && reg.session_number !== parseInt(session, 10))
+                    return false;
+                if (group && String(reg.group_number || '') !== String(group))
+                    return false;
+                if (category && String(reg.weight_category || '') !== String(category))
+                    return false;
+                return true;
+            });
+            const registrationIds = filteredRegs.map((reg) => reg.id);
+            if (registrationIds.length > 0) {
+                const { data: results, error: resultsError } = await supabase
+                    .from('competition_results')
+                    .select('*')
+                    .eq('event_id', resolvedEventId)
+                    .in('registration_id', registrationIds);
+                if (resultsError && !isMissingTableError(resultsError, 'competition_results')) {
+                    throw resultsError;
+                }
+                const regById = filteredRegs.reduce((acc, reg) => {
+                    acc[reg.id] = reg;
+                    return acc;
+                }, {});
+                scoreboardRows = (results || []).map((result) => {
+                    const reg = regById[result.registration_id] || {};
+                    return {
+                        registration_id: result.registration_id,
+                        athlete_name: reg?.users?.name || 'Athlete',
+                        weight_category: reg.weight_category || null,
+                        lot_number: reg.lot_number || null,
+                        session_number: reg.session_number || null,
+                        group_number: reg.group_number || null,
+                        club_name: reg.club_name || null,
+                        snatch_1_weight: result.snatch_1_weight || null,
+                        snatch_1_result: result.snatch_1_result || null,
+                        snatch_2_weight: result.snatch_2_weight || null,
+                        snatch_2_result: result.snatch_2_result || null,
+                        snatch_3_weight: result.snatch_3_weight || null,
+                        snatch_3_result: result.snatch_3_result || null,
+                        best_snatch: result.best_snatch || null,
+                        clean_jerk_1_weight: result.clean_jerk_1_weight || null,
+                        clean_jerk_1_result: result.clean_jerk_1_result || null,
+                        clean_jerk_2_weight: result.clean_jerk_2_weight || null,
+                        clean_jerk_2_result: result.clean_jerk_2_result || null,
+                        clean_jerk_3_weight: result.clean_jerk_3_weight || null,
+                        clean_jerk_3_result: result.clean_jerk_3_result || null,
+                        best_clean_jerk: result.best_clean_jerk || null,
+                        total: result.total || null,
+                        sinclair_score: result.sinclair_score || null,
+                        category_rank: result.category_rank || null,
+                        medals: result.medals || null,
+                    };
+                });
+                scoreboardRows = scoreboardRows.sort((a, b) => {
+                    const aLot = a.lot_number ?? Number.MAX_SAFE_INTEGER;
+                    const bLot = b.lot_number ?? Number.MAX_SAFE_INTEGER;
+                    return aLot - bLot;
+                });
+            }
+            else {
+                scoreboardRows = [];
+            }
+        }
         // Get live state
-        const { data: liveState } = await supabase
+        const { data: liveState, error: liveStateError } = await supabase
             .from('live_competition_state')
             .select('*')
-            .eq('event_id', eventId)
+            .eq('event_id', resolvedEventId)
             .eq('is_active', true)
             .single();
+        if (liveStateError && !isMissingTableError(liveStateError, 'live_competition_state') && liveStateError.code !== 'PGRST116') {
+            throw liveStateError;
+        }
+        // Build session/group options for UI selectors even before attempts start
+        const sessions = new Set();
+        const groupsBySession = {};
+        const { data: eventMeta } = await supabase
+            .from('events')
+            .select('wl_system_config')
+            .eq('id', resolvedEventId)
+            .single();
+        const configuredSessions = Array.isArray(eventMeta?.wl_system_config?.live_sessions)
+            ? eventMeta.wl_system_config.live_sessions
+            : [];
+        configuredSessions.forEach((item) => {
+            const sessionNumber = typeof item?.session_number === 'number'
+                ? item.session_number
+                : parseInt(item?.session_number, 10);
+            if (Number.isFinite(sessionNumber)) {
+                sessions.add(sessionNumber);
+                const sessionKey = String(sessionNumber);
+                const groupValue = item?.group_number ? String(item.group_number) : '';
+                if (groupValue) {
+                    if (!groupsBySession[sessionKey]) {
+                        groupsBySession[sessionKey] = [];
+                    }
+                    if (!groupsBySession[sessionKey].includes(groupValue)) {
+                        groupsBySession[sessionKey].push(groupValue);
+                    }
+                }
+            }
+        });
+        (scoreboardRows || []).forEach((row) => {
+            if (typeof row.session_number === 'number') {
+                sessions.add(row.session_number);
+            }
+            const sessionKey = String(row.session_number || '');
+            const groupValue = row.group_number ? String(row.group_number) : '';
+            if (sessionKey && groupValue) {
+                if (!groupsBySession[sessionKey]) {
+                    groupsBySession[sessionKey] = [];
+                }
+                if (!groupsBySession[sessionKey].includes(groupValue)) {
+                    groupsBySession[sessionKey].push(groupValue);
+                }
+            }
+        });
+        // Include assigned sessions from registrations if scoreboard rows are not present yet
+        const { data: registrationSessions } = await supabase
+            .from('event_registrations')
+            .select('session_number')
+            .eq('event_id', resolvedEventId)
+            .not('session_number', 'is', null);
+        (registrationSessions || []).forEach((row) => {
+            if (typeof row.session_number === 'number') {
+                sessions.add(row.session_number);
+            }
+        });
+        if (liveState?.current_session && typeof liveState.current_session === 'number') {
+            sessions.add(liveState.current_session);
+        }
+        const available_sessions = Array.from(sessions).sort((a, b) => a - b);
+        Object.keys(groupsBySession).forEach((sessionKey) => {
+            groupsBySession[sessionKey] = groupsBySession[sessionKey].sort((a, b) => a.localeCompare(b));
+        });
         res.json({
-            scoreboard: data || [],
-            live_state: liveState || null
+            event_id: resolvedEventId,
+            scoreboard: scoreboardRows || [],
+            live_state: liveState || null,
+            available_sessions,
+            available_groups_by_session: groupsBySession,
         });
     }
     catch (error) {

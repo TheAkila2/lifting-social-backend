@@ -226,6 +226,7 @@ router.patch('/api/wl-system/sync/competition/:wlCompetitionId/status', wlSystem
 router.post('/api/wl-system/sync/results/live', wlSystemCtrl.receiveLiveResults);
 router.post('/api/wl-system/sync/results/final', wlSystemCtrl.receiveFinalResults);
 router.post('/api/wl-system/sync/live-state', wlSystemCtrl.updateLiveCompetitionState);
+router.post('/api/wl-system/sync/sessions', wlSystemCtrl.syncCompetitionSessions);
 // WL-System Integration (outgoing sync from website - admin only)
 router.post('/api/wl-system/sync/registrations', auth_1.requireAdmin, wlSystemCtrl.syncRegistrationsToWLSystem);
 // WL-System Query Endpoints (public/authenticated)
