@@ -345,7 +345,7 @@ const receiveLiveResults = async (req, res) => {
             .from('event_registrations')
             .select('id')
             .eq('event_id', event.id)
-            .eq('wl_athlete_id', wl_athlete_id)
+            .or(`wl_athlete_id.eq.${wl_athlete_id},id.eq.${wl_athlete_id}`)
             .single();
         if (!registration) {
             return res.status(404).json({ error: 'Registration not found' });
@@ -454,7 +454,7 @@ const receiveFinalResults = async (req, res) => {
                 .from('event_registrations')
                 .select('id')
                 .eq('event_id', event.id)
-                .eq('wl_athlete_id', result.wl_athlete_id)
+                .or(`wl_athlete_id.eq.${result.wl_athlete_id},id.eq.${result.wl_athlete_id}`)
                 .single();
             if (!registration)
                 continue;
@@ -549,7 +549,7 @@ const updateLiveCompetitionState = async (req, res) => {
                 .from('event_registrations')
                 .select('id')
                 .eq('event_id', event.id)
-                .eq('wl_athlete_id', current_athlete_wl_id)
+                .or(`wl_athlete_id.eq.${current_athlete_wl_id},id.eq.${current_athlete_wl_id}`)
                 .single();
             current_athlete_id = currentReg?.id;
         }
@@ -558,7 +558,7 @@ const updateLiveCompetitionState = async (req, res) => {
                 .from('event_registrations')
                 .select('id')
                 .eq('event_id', event.id)
-                .eq('wl_athlete_id', next_athlete_wl_id)
+                .or(`wl_athlete_id.eq.${next_athlete_wl_id},id.eq.${next_athlete_wl_id}`)
                 .single();
             next_athlete_id = nextReg?.id;
         }
@@ -696,22 +696,36 @@ const getLiveEventsFeed = async (_req, res) => {
     try {
         const { data: competitions, error } = await supabase
             .from('competitions')
-            .select('id, name, slug, location, venue, date, end_date, status, image_url')
+            .select('*')
             .eq('is_published', true)
             .order('date', { ascending: true });
         if (error)
             throw error;
+        const competitionIds = (competitions || []).map((c) => c.id);
+        let syncStatusByCompetitionId = {};
+        if (competitionIds.length > 0) {
+            const { data: syncedEvents } = await supabase
+                .from('events')
+                .select('wl_system_competition_id, competition_status')
+                .in('wl_system_competition_id', competitionIds);
+            syncStatusByCompetitionId = (syncedEvents || []).reduce((acc, item) => {
+                if (item?.wl_system_competition_id && item?.competition_status) {
+                    acc[item.wl_system_competition_id] = item.competition_status;
+                }
+                return acc;
+            }, {});
+        }
         const now = new Date();
         const mapCompetition = (comp) => ({
             id: comp.id,
-            title: comp.name,
+            title: comp.name || comp.title,
             slug: comp.slug || `competition-${comp.id}`,
             location: comp.location,
-            venue: comp.venue,
-            start_date: comp.date,
-            end_date: comp.end_date,
-            status: comp.status,
-            cover_image: comp.image_url,
+            venue: comp.venue || null,
+            start_date: comp.start_date || comp.date,
+            end_date: comp.end_date || null,
+            status: syncStatusByCompetitionId[comp.id] || comp.status,
+            cover_image: comp.cover_image || comp.image_url || null,
         });
         const all = (competitions || []).map(mapCompetition);
         const isLiveStatus = (status) => ['in_progress', 'live', 'active', 'ongoing'].includes((status || '').toLowerCase());
