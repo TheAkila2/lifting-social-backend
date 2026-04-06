@@ -41,20 +41,18 @@ const resolveOrCreateEventFromWLCompetition = async (supabase: any, wlCompetitio
     .eq('id', wlCompetitionId)
     .single();
 
-  if (!competition) return null;
-
   const { data: createdEvent } = await supabase
     .from('events')
     .insert({
       wl_system_competition_id: wlCompetitionId,
-      title: competition.name || `Competition ${wlCompetitionId.slice(0, 8)}`,
-      location: competition.location || null,
-      start_date: competition.date || new Date().toISOString(),
-      end_date: competition.end_date || competition.date || null,
-      event_status: competition.status || 'upcoming',
+      title: competition?.name || `Competition ${wlCompetitionId.slice(0, 8)}`,
+      location: competition?.location || null,
+      start_date: competition?.date || new Date().toISOString(),
+      end_date: competition?.end_date || competition?.date || null,
+      event_status: competition?.status || 'upcoming',
       competition_status: 'scheduled',
       sync_status: 'synced',
-      cover_image: competition.image_url || null,
+      cover_image: competition?.image_url || null,
       last_sync_at: new Date().toISOString(),
     })
     .select('id')
