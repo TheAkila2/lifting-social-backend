@@ -227,6 +227,7 @@ router.post('/api/wl-system/sync/registrations', requireAdmin, wlSystemCtrl.sync
 // WL-System Query Endpoints (public/authenticated)
 router.get('/api/wl-system/sync/status/:eventId', requireAuth, wlSystemCtrl.getSyncStatus)
 router.get('/api/wl-system/scoreboard/:eventId', wlSystemCtrl.getLiveScoreboard)
+router.get('/api/wl-system/live/events', wlSystemCtrl.getLiveEventsFeed)
 
 // Gallery Images (public reads, admin-only writes)
 router.get('/api/gallery', galleryCtrl.listGalleryImages)

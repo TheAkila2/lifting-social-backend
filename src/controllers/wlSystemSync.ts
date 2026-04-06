@@ -810,3 +810,64 @@ export const getLiveScoreboard = async (req: Request, res: Response) => {
     res.status(500).json({ error: 'Failed to get scoreboard', details: error.message });
   }
 };
+
+/**
+ * Get aggregate live events feed for live hub/home/nav
+ * GET /api/wl-system/live/events
+ */
+export const getLiveEventsFeed = async (_req: Request, res: Response) => {
+  const supabase = getSupabaseClient();
+
+  try {
+    const { data: competitions, error } = await supabase
+      .from('competitions')
+      .select('id, name, slug, location, venue, date, end_date, status, image_url')
+      .eq('is_published', true)
+      .order('date', { ascending: true });
+
+    if (error) throw error;
+
+    const now = new Date();
+
+    const mapCompetition = (comp: any) => ({
+      id: comp.id,
+      title: comp.name,
+      slug: comp.slug || `competition-${comp.id}`,
+      location: comp.location,
+      venue: comp.venue,
+      start_date: comp.date,
+      end_date: comp.end_date,
+      status: comp.status,
+      cover_image: comp.image_url,
+    });
+
+    const all = (competitions || []).map(mapCompetition);
+
+    const isLiveStatus = (status: string) => ['in_progress', 'live', 'active', 'ongoing'].includes((status || '').toLowerCase());
+    const isCompletedStatus = (status: string) => ['completed', 'finished'].includes((status || '').toLowerCase());
+    const isUpcomingStatus = (status: string) => ['scheduled', 'registration_open', 'entries_closed', 'upcoming'].includes((status || '').toLowerCase());
+
+    const live_now = all.filter((event) => isLiveStatus(event.status));
+    const completed = all.filter((event) => isCompletedStatus(event.status));
+
+    const upcoming = all.filter((event) => {
+      if (live_now.some((liveEvent) => liveEvent.id === event.id)) return false;
+      if (completed.some((doneEvent) => doneEvent.id === event.id)) return false;
+
+      const start = event.start_date ? new Date(event.start_date) : null;
+      if (start && !Number.isNaN(start.getTime()) && start >= now) return true;
+
+      return isUpcomingStatus(event.status);
+    });
+
+    res.json({
+      last_updated: new Date().toISOString(),
+      live_now,
+      upcoming,
+      completed,
+    });
+  } catch (error: any) {
+    console.error('Error getting live events feed:', error);
+    res.status(500).json({ error: 'Failed to get live events feed', details: error.message });
+  }
+};

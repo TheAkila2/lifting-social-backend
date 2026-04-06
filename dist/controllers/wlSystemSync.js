@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getLiveScoreboard = exports.getSyncStatus = exports.updateLiveCompetitionState = exports.receiveFinalResults = exports.receiveLiveResults = exports.syncRegistrationsToWLSystem = exports.updateCompetitionStatus = exports.syncCompetitionFromWLSystem = void 0;
+exports.getLiveEventsFeed = exports.getLiveScoreboard = exports.getSyncStatus = exports.updateLiveCompetitionState = exports.receiveFinalResults = exports.receiveLiveResults = exports.syncRegistrationsToWLSystem = exports.updateCompetitionStatus = exports.syncCompetitionFromWLSystem = void 0;
 const db_1 = require("../utils/db");
 // ==================== COMPETITION SYNC ====================
 /**
@@ -687,3 +687,58 @@ const getLiveScoreboard = async (req, res) => {
     }
 };
 exports.getLiveScoreboard = getLiveScoreboard;
+/**
+ * Get aggregate live events feed for live hub/home/nav
+ * GET /api/wl-system/live/events
+ */
+const getLiveEventsFeed = async (_req, res) => {
+    const supabase = (0, db_1.getSupabaseClient)();
+    try {
+        const { data: competitions, error } = await supabase
+            .from('competitions')
+            .select('id, name, slug, location, venue, date, end_date, status, image_url')
+            .eq('is_published', true)
+            .order('date', { ascending: true });
+        if (error)
+            throw error;
+        const now = new Date();
+        const mapCompetition = (comp) => ({
+            id: comp.id,
+            title: comp.name,
+            slug: comp.slug || `competition-${comp.id}`,
+            location: comp.location,
+            venue: comp.venue,
+            start_date: comp.date,
+            end_date: comp.end_date,
+            status: comp.status,
+            cover_image: comp.image_url,
+        });
+        const all = (competitions || []).map(mapCompetition);
+        const isLiveStatus = (status) => ['in_progress', 'live', 'active', 'ongoing'].includes((status || '').toLowerCase());
+        const isCompletedStatus = (status) => ['completed', 'finished'].includes((status || '').toLowerCase());
+        const isUpcomingStatus = (status) => ['scheduled', 'registration_open', 'entries_closed', 'upcoming'].includes((status || '').toLowerCase());
+        const live_now = all.filter((event) => isLiveStatus(event.status));
+        const completed = all.filter((event) => isCompletedStatus(event.status));
+        const upcoming = all.filter((event) => {
+            if (live_now.some((liveEvent) => liveEvent.id === event.id))
+                return false;
+            if (completed.some((doneEvent) => doneEvent.id === event.id))
+                return false;
+            const start = event.start_date ? new Date(event.start_date) : null;
+            if (start && !Number.isNaN(start.getTime()) && start >= now)
+                return true;
+            return isUpcomingStatus(event.status);
+        });
+        res.json({
+            last_updated: new Date().toISOString(),
+            live_now,
+            upcoming,
+            completed,
+        });
+    }
+    catch (error) {
+        console.error('Error getting live events feed:', error);
+        res.status(500).json({ error: 'Failed to get live events feed', details: error.message });
+    }
+};
+exports.getLiveEventsFeed = getLiveEventsFeed;
