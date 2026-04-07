@@ -970,7 +970,7 @@ export const getLiveScoreboard = async (req: Request, res: Response) => {
     if (registrationIds.length > 0) {
       const { data: athleteRows } = await supabase
         .from('athletes')
-        .select('id, name, weight_category, lot_number, session_id, registration_id, team_id, weigh_in_completed_at, weighed_in, body_weight, body_weight_kg')
+        .select('id, name, weight_category, lot_number, start_number, session_id, registration_id, team_id, opening_snatch, opening_clean_jerk, weigh_in_completed_at, weighed_in, body_weight, body_weight_kg')
         .in('registration_id', registrationIds);
       realAthletes = athleteRows || [];
     }
@@ -987,9 +987,11 @@ export const getLiveScoreboard = async (req: Request, res: Response) => {
           registration_id: athlete.registration_id,
           athlete_name: athlete.name,
           weight_category: athlete.weight_category,
-          lot_number: athlete.lot_number,
+          lot_number: athlete.lot_number || athlete.start_number || null,
           group_number: reg?.group_number || null,
           club_name: reg?.club_name || null,
+          opening_snatch: athlete.opening_snatch || null,
+          opening_clean_jerk: athlete.opening_clean_jerk || null,
           session_id: resolvedSessionId,
           eligible_for_technical_panel: isEligibleForTechnicalPanel(athlete, resolvedSessionId),
         };
@@ -1051,10 +1053,10 @@ export const getLiveScoreboard = async (req: Request, res: Response) => {
 
       scoreboardRows = filteredRows.map((row: any) => {
          const atts = athleteAttempts.get(row.id) || { snatched: [], cj: [] };
-         const sn1 = atts.snatched[0] || {};
+        const sn1 = atts.snatched[0] || (row.opening_snatch ? { weight: row.opening_snatch, result: 'pending' } : {});
          const sn2 = atts.snatched[1] || {};
          const sn3 = atts.snatched[2] || {};
-         const cj1 = atts.cj[0] || {};
+        const cj1 = atts.cj[0] || (row.opening_clean_jerk ? { weight: row.opening_clean_jerk, result: 'pending' } : {});
          const cj2 = atts.cj[1] || {};
          const cj3 = atts.cj[2] || {};
          
@@ -1065,7 +1067,9 @@ export const getLiveScoreboard = async (req: Request, res: Response) => {
          const sMeta = sessionMap.get(row.session_id);
 
          return {
-          registration_id: row.registration_id || row.id,
+          registration_id: row.id,
+          source_registration_id: row.registration_id || null,
+          athlete_id: row.id,
             athlete_name: row.athlete_name || null,
             weight_category: row.weight_category,
             lot_number: row.lot_number,

@@ -159,6 +159,43 @@ const setupDatabaseListeners = () => {
     )
     .subscribe();
 
+  // Listen for attempt changes (technical panel source of truth)
+  const attemptsChannel = supabase
+    .channel('attempts_changes')
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'attempts'
+      },
+      async (payload) => {
+        const attempt = (payload.new || payload.old) as any;
+        if (!attempt?.session_id) return;
+
+        const { data: session } = await supabase
+          .from('sessions')
+          .select('competition_id')
+          .eq('id', attempt.session_id)
+          .single();
+
+        const eventId = session?.competition_id;
+        if (!eventId) return;
+
+        await broadcastLiveUpdate(eventId, 'attempt_update', {
+          attempt_id: attempt.id,
+          athlete_id: attempt.athlete_id,
+          session_id: attempt.session_id,
+          lift_type: attempt.lift_type,
+          attempt_number: attempt.attempt_number,
+          weight: attempt.weight,
+          result: attempt.result,
+          updated_at: attempt.updated_at || new Date().toISOString(),
+        });
+      }
+    )
+    .subscribe();
+
   console.log('Database listeners initialized');
 };
 
