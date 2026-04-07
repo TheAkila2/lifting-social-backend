@@ -27,6 +27,23 @@ export async function listEvents(req: Request, res: Response) {
     const { data: events, error } = await query.order('date', { ascending: true })
     
     if (error) throw error
+
+    const competitionIds = (events || []).map((comp) => comp.id)
+    let ongoingCompetitionIds = new Set<string>()
+
+    if (competitionIds.length > 0) {
+      const { data: sessions } = await supabase
+        .from('sessions')
+        .select('competition_id, status')
+        .in('competition_id', competitionIds)
+
+      const normalizedLiveStatuses = new Set(['in-progress', 'in_progress', 'live', 'ongoing', 'active'])
+      ongoingCompetitionIds = new Set(
+        (sessions || [])
+          .filter((session: any) => normalizedLiveStatuses.has(String(session?.status || '').toLowerCase().trim()))
+          .map((session: any) => session.competition_id)
+      )
+    }
     
     // Transform to match frontend expected structure
     const transformed = (events || []).map(comp => ({
@@ -39,7 +56,8 @@ export async function listEvents(req: Request, res: Response) {
       cover_image: comp.image_url,
       registration_start_date: comp.registration_start,
       registration_end_date: comp.registration_end,
-      is_registration_open: comp.registration_open
+      is_registration_open: comp.registration_open,
+      has_ongoing_sessions: ongoingCompetitionIds.has(comp.id)
     }))
     
     return res.json(transformed)
@@ -70,6 +88,16 @@ export async function getEvent(req: Request, res: Response) {
     const { data: event, error } = await query.single()
     
     if (error || !event) return res.status(404).json({ message: 'Event not found' })
+
+    const { data: sessions } = await supabase
+      .from('sessions')
+      .select('status')
+      .eq('competition_id', event.id)
+
+    const normalizedLiveStatuses = new Set(['in-progress', 'in_progress', 'live', 'ongoing', 'active'])
+    const hasOngoingSessions = (sessions || []).some((session: any) =>
+      normalizedLiveStatuses.has(String(session?.status || '').toLowerCase().trim())
+    )
     
     // Transform to match frontend expected structure
     const transformed = {
@@ -81,7 +109,8 @@ export async function getEvent(req: Request, res: Response) {
       cover_image: event.image_url,
       registration_start_date: event.registration_start,
       registration_end_date: event.registration_end,
-      is_registration_open: event.registration_open
+      is_registration_open: event.registration_open,
+      has_ongoing_sessions: hasOngoingSessions
     }
     
     return res.json(transformed)
