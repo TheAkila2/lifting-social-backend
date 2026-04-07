@@ -950,6 +950,11 @@ export const getLiveScoreboard = async (req: Request, res: Response) => {
       return null;
     };
 
+    const isEligibleForTechnicalPanel = (athlete: any, resolvedSessionId: string | null) => {
+      const hasWeighIn = !!(athlete.weigh_in_completed_at || athlete.weighed_in === true || athlete.body_weight !== null || athlete.body_weight_kg !== null);
+      return hasWeighIn && !!resolvedSessionId;
+    };
+
     let regQuery = supabase
       .from('event_registrations')
       .select('*, users:user_id(name)')
@@ -965,7 +970,7 @@ export const getLiveScoreboard = async (req: Request, res: Response) => {
     if (registrationIds.length > 0) {
       const { data: athleteRows } = await supabase
         .from('athletes')
-        .select('id, name, weight_category, lot_number, session_id, registration_id, team_id')
+        .select('id, name, weight_category, lot_number, session_id, registration_id, team_id, weigh_in_completed_at, weighed_in, body_weight, body_weight_kg')
         .in('registration_id', registrationIds);
       realAthletes = athleteRows || [];
     }
@@ -976,31 +981,19 @@ export const getLiveScoreboard = async (req: Request, res: Response) => {
     if (realAthletes.length > 0) {
       sourceRows = realAthletes.map((athlete: any) => {
         const reg = regById.get(athlete.registration_id);
+        const resolvedSessionId = getResolvedSessionId(athlete);
         return {
           id: athlete.id,
+          registration_id: athlete.registration_id,
           athlete_name: athlete.name,
           weight_category: athlete.weight_category,
           lot_number: athlete.lot_number,
           group_number: reg?.group_number || null,
           club_name: reg?.club_name || null,
-          session_id: getResolvedSessionId(athlete),
+          session_id: resolvedSessionId,
+          eligible_for_technical_panel: isEligibleForTechnicalPanel(athlete, resolvedSessionId),
         };
-      });
-    } else {
-      sourceRows = registrations
-        .filter((r: any) => {
-          const hasAthleteData = !!(r.athlete_name || r.weight_category || r.confirmed_weight_category || r.session_id);
-          return !r.is_team_registration || hasAthleteData;
-        })
-        .map((r: any) => ({
-          id: r.id,
-          athlete_name: r.athlete_name || r.users?.name || null,
-          weight_category: r.weight_category || r.confirmed_weight_category || null,
-          lot_number: r.lot_number || null,
-          group_number: r.group_number || null,
-          club_name: r.club_name || null,
-          session_id: getResolvedSessionId(r),
-        }));
+      }).filter((row: any) => row.eligible_for_technical_panel);
     }
 
     const filteredRows = sourceRows.filter((row: any) => {
@@ -1072,7 +1065,7 @@ export const getLiveScoreboard = async (req: Request, res: Response) => {
          const sMeta = sessionMap.get(row.session_id);
 
          return {
-            registration_id: row.id,
+          registration_id: row.registration_id || row.id,
             athlete_name: row.athlete_name || null,
             weight_category: row.weight_category,
             lot_number: row.lot_number,
