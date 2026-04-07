@@ -895,215 +895,238 @@ export const getLiveScoreboard = async (req: Request, res: Response) => {
   
   try {
     const { eventId } = req.params;
-    const { session, group, category } = req.query;
+    let { session, group, category } = req.query;
 
-    let resolvedEventId = eventId;
+    const resolvedEventId = eventId; 
 
-    const { data: resolvedEvent } = await supabase
-      .from('events')
-      .select('id')
-      .or(`id.eq.${eventId},wl_system_competition_id.eq.${eventId}`)
-      .single();
-
-    if (resolvedEvent?.id) {
-      resolvedEventId = resolvedEvent.id;
-    } else {
-      const autoResolved = await resolveOrCreateEventFromWLCompetition(supabase, eventId);
-      if (autoResolved?.id) {
-        resolvedEventId = autoResolved.id;
-      }
+    const { data: comp } = await supabase.from('competitions').select('id').eq('id', resolvedEventId).single();
+    if (!comp) {
+      return res.status(404).json({ error: 'Competition not found' });
     }
 
-    const isMissingTableError = (err: any, tableName: string) => {
-      const msg = (err?.message || '').toLowerCase();
-      return msg.includes('schema cache') && msg.includes(`public.${tableName}`.toLowerCase());
+    const { data: rawSessions } = await supabase
+      .from('sessions')
+      .select('*')
+      .eq('competition_id', resolvedEventId)
+      .order('created_at', { ascending: true });
+
+    const sessions: any[] = rawSessions || [];
+    const sessionMap = new Map();
+    sessions.forEach((s, i) => sessionMap.set(s.id, { ...s, index: i + 1 }));
+
+    const normalizeWeightClass = (value: any) => {
+      if (value === null || value === undefined) return null;
+      const normalized = String(value)
+        .toLowerCase()
+        .replace(/kg/g, '')
+        .replace(/\s+/g, '')
+        .trim();
+      return normalized || null;
     };
 
-    let query = supabase
-      .from('live_scoreboard')
-      .select('*')
-      .eq('event_id', resolvedEventId);
-
-    if (session) query = query.eq('session_number', parseInt(session as string));
-    if (group) query = query.eq('group_number', group);
-    if (category) query = query.eq('weight_category', category);
-
-    const { data, error } = await query.order('lot_number', { ascending: true });
-
-    let scoreboardRows: any[] = data || [];
-
-    if (error) {
-      if (!isMissingTableError(error, 'live_scoreboard')) {
-        throw error;
+    const getSessionWeightClassSet = (sessionItem: any) => {
+      const set = new Set<string>();
+      if (Array.isArray(sessionItem.weight_classes)) {
+        sessionItem.weight_classes
+          .map((c: any) => normalizeWeightClass(c))
+          .filter(Boolean)
+          .forEach((c: string) => set.add(c));
       }
+      const single = normalizeWeightClass(sessionItem.weight_category);
+      if (single) set.add(single);
+      return set;
+    };
 
-      // Fallback for deployments without live_scoreboard table.
-      const { data: registrations } = await supabase
-        .from('event_registrations')
-        .select('id, lot_number, session_number, group_number, weight_category, club_name, users:user_id(name)')
-        .eq('event_id', resolvedEventId);
+    const getResolvedSessionId = (entry: any) => {
+      if (entry.session_id) return entry.session_id;
 
-      const regList = registrations || [];
-      const filteredRegs = regList.filter((reg: any) => {
-        if (session && reg.session_number !== parseInt(session as string, 10)) return false;
-        if (group && String(reg.group_number || '') !== String(group)) return false;
-        if (category && String(reg.weight_category || '') !== String(category)) return false;
-        return true;
+      const wc = normalizeWeightClass(entry.weight_category || entry.confirmed_weight_category);
+      if (!wc) return null;
+
+      for (const s of sessions) {
+        const sessionWcs = getSessionWeightClassSet(s);
+        if (sessionWcs.has(wc)) return s.id;
+      }
+      return null;
+    };
+
+    let regQuery = supabase
+      .from('event_registrations')
+      .select('*, users:user_id(name)')
+      .eq('competition_id', resolvedEventId)
+      .not('status', 'eq', 'withdrawn');
+
+    const { data: rawRegs } = await regQuery;
+    const registrations = rawRegs || [];
+
+    const registrationIds = registrations.map((r: any) => r.id);
+    let realAthletes: any[] = [];
+
+    if (registrationIds.length > 0) {
+      const { data: athleteRows } = await supabase
+        .from('athletes')
+        .select('id, name, weight_category, lot_number, session_id, registration_id, team_id')
+        .in('registration_id', registrationIds);
+      realAthletes = athleteRows || [];
+    }
+
+    const regById = new Map(registrations.map((r: any) => [r.id, r]));
+
+    let sourceRows: any[] = [];
+    if (realAthletes.length > 0) {
+      sourceRows = realAthletes.map((athlete: any) => {
+        const reg = regById.get(athlete.registration_id);
+        return {
+          id: athlete.id,
+          athlete_name: athlete.name,
+          weight_category: athlete.weight_category,
+          lot_number: athlete.lot_number,
+          group_number: reg?.group_number || null,
+          club_name: reg?.club_name || null,
+          session_id: getResolvedSessionId(athlete),
+        };
+      });
+    } else {
+      sourceRows = registrations
+        .filter((r: any) => {
+          const hasAthleteData = !!(r.athlete_name || r.weight_category || r.confirmed_weight_category || r.session_id);
+          return !r.is_team_registration || hasAthleteData;
+        })
+        .map((r: any) => ({
+          id: r.id,
+          athlete_name: r.athlete_name || r.users?.name || null,
+          weight_category: r.weight_category || r.confirmed_weight_category || null,
+          lot_number: r.lot_number || null,
+          group_number: r.group_number || null,
+          club_name: r.club_name || null,
+          session_id: getResolvedSessionId(r),
+        }));
+    }
+
+    const filteredRows = sourceRows.filter((row: any) => {
+      let match = true;
+      if (session && session !== 'all') {
+        const sMeta = sessionMap.get(row.session_id);
+        if (!sMeta || sMeta.index !== parseInt(session as string, 10)) match = false;
+      }
+      if (group && group !== 'all' && String(row.group_number || '') !== String(group)) match = false;
+      if (category && category !== 'all' && String(row.weight_category || '') !== String(category)) match = false;
+      return match;
+    });
+
+    const available_groups_by_session: Record<number, string[]> = {};
+    sourceRows.forEach((row: any) => {
+      const sMeta = sessionMap.get(row.session_id);
+      if (!sMeta?.index) return;
+      const groupNumber = row.group_number ? String(row.group_number) : null;
+      if (!groupNumber) return;
+
+      if (!available_groups_by_session[sMeta.index]) {
+        available_groups_by_session[sMeta.index] = [];
+      }
+      if (!available_groups_by_session[sMeta.index].includes(groupNumber)) {
+        available_groups_by_session[sMeta.index].push(groupNumber);
+      }
+    });
+
+    Object.keys(available_groups_by_session).forEach((key) => {
+      available_groups_by_session[Number(key)].sort((a, b) => a.localeCompare(b));
+    });
+
+    let scoreboardRows: any[] = [];
+
+    if (filteredRows.length > 0) {
+      const athleteIds = filteredRows.map((r: any) => r.id);
+      
+      const { data: attemptsData } = await supabase
+        .from('attempts')
+        .select('*')
+        .in('athlete_id', athleteIds)
+        .order('attempt_number', { ascending: true });
+        
+      const attempts = attemptsData || [];
+      
+      const athleteAttempts = new Map();
+      athleteIds.forEach(id => athleteAttempts.set(id, { snatched: [], cj: [] }));
+      
+      attempts.forEach(atm => {
+        const entry = athleteAttempts.get(atm.athlete_id);
+        if (!entry) return;
+        if (atm.lift_type === 'snatch') entry.snatched.push(atm);
+        if (atm.lift_type === 'clean_and_jerk' || atm.lift_type === 'clean_jerk') entry.cj.push(atm);
       });
 
-      const registrationIds = filteredRegs.map((reg: any) => reg.id);
+      scoreboardRows = filteredRows.map((row: any) => {
+         const atts = athleteAttempts.get(row.id) || { snatched: [], cj: [] };
+         const sn1 = atts.snatched[0] || {};
+         const sn2 = atts.snatched[1] || {};
+         const sn3 = atts.snatched[2] || {};
+         const cj1 = atts.cj[0] || {};
+         const cj2 = atts.cj[1] || {};
+         const cj3 = atts.cj[2] || {};
+         
+         const bestSnatch = Math.max(0, ...atts.snatched.filter((a:any) => a.result === 'good_lift' || a.result === 'good').map((a:any) => parseFloat(a.weight) || 0));
+         const bestCj = Math.max(0, ...atts.cj.filter((a:any) => a.result === 'good_lift' || a.result === 'good').map((a:any) => parseFloat(a.weight) || 0));
+         const total = bestSnatch > 0 && bestCj > 0 ? bestSnatch + bestCj : 0;
+         
+         const sMeta = sessionMap.get(row.session_id);
 
-      if (registrationIds.length > 0) {
-        const { data: results, error: resultsError } = await supabase
-          .from('competition_results')
-          .select('*')
-          .eq('event_id', resolvedEventId)
-          .in('registration_id', registrationIds);
-
-        if (resultsError && !isMissingTableError(resultsError, 'competition_results')) {
-          throw resultsError;
-        }
-
-        const regById = filteredRegs.reduce((acc: Record<string, any>, reg: any) => {
-          acc[reg.id] = reg;
-          return acc;
-        }, {});
-
-        scoreboardRows = (results || []).map((result: any) => {
-          const reg = regById[result.registration_id] || {};
-          return {
-            registration_id: result.registration_id,
-            athlete_name: reg?.users?.name || 'Athlete',
-            weight_category: reg.weight_category || null,
-            lot_number: reg.lot_number || null,
-            session_number: reg.session_number || null,
-            group_number: reg.group_number || null,
-            club_name: reg.club_name || null,
-            snatch_1_weight: result.snatch_1_weight || null,
-            snatch_1_result: result.snatch_1_result || null,
-            snatch_2_weight: result.snatch_2_weight || null,
-            snatch_2_result: result.snatch_2_result || null,
-            snatch_3_weight: result.snatch_3_weight || null,
-            snatch_3_result: result.snatch_3_result || null,
-            best_snatch: result.best_snatch || null,
-            clean_jerk_1_weight: result.clean_jerk_1_weight || null,
-            clean_jerk_1_result: result.clean_jerk_1_result || null,
-            clean_jerk_2_weight: result.clean_jerk_2_weight || null,
-            clean_jerk_2_result: result.clean_jerk_2_result || null,
-            clean_jerk_3_weight: result.clean_jerk_3_weight || null,
-            clean_jerk_3_result: result.clean_jerk_3_result || null,
-            best_clean_jerk: result.best_clean_jerk || null,
-            total: result.total || null,
-            sinclair_score: result.sinclair_score || null,
-            category_rank: result.category_rank || null,
-            medals: result.medals || null,
-          };
-        });
-
-        scoreboardRows = scoreboardRows.sort((a: any, b: any) => {
-          const aLot = a.lot_number ?? Number.MAX_SAFE_INTEGER;
-          const bLot = b.lot_number ?? Number.MAX_SAFE_INTEGER;
-          return aLot - bLot;
-        });
-      } else {
-        scoreboardRows = [];
-      }
+         return {
+            registration_id: row.id,
+            athlete_name: row.athlete_name || null,
+            weight_category: row.weight_category,
+            lot_number: row.lot_number,
+            session_number: sMeta ? sMeta.index : null,
+            group_number: row.group_number,
+            club_name: row.club_name,
+            
+            snatch_1_weight: sn1.weight,
+            snatch_1_result: sn1.result,
+            snatch_2_weight: sn2.weight,
+            snatch_2_result: sn2.result,
+            snatch_3_weight: sn3.weight,
+            snatch_3_result: sn3.result,
+            best_snatch: bestSnatch > 0 ? bestSnatch : null,
+            
+            clean_jerk_1_weight: cj1.weight,
+            clean_jerk_1_result: cj1.result,
+            clean_jerk_2_weight: cj2.weight,
+            clean_jerk_2_result: cj2.result,
+            clean_jerk_3_weight: cj3.weight,
+            clean_jerk_3_result: cj3.result,
+            best_clean_jerk: bestCj > 0 ? bestCj : null,
+            
+            total: total > 0 ? total : null,
+         };
+      }).sort((a: any, b: any) => (a.lot_number || 9999) - (b.lot_number || 9999));
     }
 
-    // Get live state
-    const { data: liveState, error: liveStateError } = await supabase
-      .from('live_competition_state')
-      .select('*')
-      .eq('event_id', resolvedEventId)
-      .eq('is_active', true)
-      .single();
-
-    if (liveStateError && !isMissingTableError(liveStateError, 'live_competition_state') && liveStateError.code !== 'PGRST116') {
-      throw liveStateError;
+    let liveState = null;
+    const activeSession = sessions.find(s => s.status === 'in-progress' || s.status === 'in_progress');
+    if (activeSession) {
+      const activeMeta = sessionMap.get(activeSession.id);
+       liveState = {
+        current_session: activeMeta?.index || null,
+         status: activeSession.status,
+       };
     }
 
-    // Build session/group options for UI selectors even before attempts start
-    const sessions = new Set<number>();
-    const groupsBySession: Record<string, string[]> = {};
-
-    const { data: eventMeta } = await supabase
-      .from('events')
-      .select('wl_system_config')
-      .eq('id', resolvedEventId)
-      .single();
-
-    const configuredSessions = Array.isArray(eventMeta?.wl_system_config?.live_sessions)
-      ? eventMeta.wl_system_config.live_sessions
-      : [];
-
-    configuredSessions.forEach((item: any) => {
-      const sessionNumber = typeof item?.session_number === 'number'
-        ? item.session_number
-        : parseInt(item?.session_number, 10);
-
-      if (Number.isFinite(sessionNumber)) {
-        sessions.add(sessionNumber);
-        const sessionKey = String(sessionNumber);
-        const groupValue = item?.group_number ? String(item.group_number) : '';
-        if (groupValue) {
-          if (!groupsBySession[sessionKey]) {
-            groupsBySession[sessionKey] = [];
-          }
-          if (!groupsBySession[sessionKey].includes(groupValue)) {
-            groupsBySession[sessionKey].push(groupValue);
-          }
-        }
-      }
-    });
-
-    (scoreboardRows || []).forEach((row: any) => {
-      if (typeof row.session_number === 'number') {
-        sessions.add(row.session_number);
-      }
-
-      const sessionKey = String(row.session_number || '');
-      const groupValue = row.group_number ? String(row.group_number) : '';
-      if (sessionKey && groupValue) {
-        if (!groupsBySession[sessionKey]) {
-          groupsBySession[sessionKey] = [];
-        }
-        if (!groupsBySession[sessionKey].includes(groupValue)) {
-          groupsBySession[sessionKey].push(groupValue);
-        }
-      }
-    });
-
-    // Include assigned sessions from registrations if scoreboard rows are not present yet
-    const { data: registrationSessions } = await supabase
-      .from('event_registrations')
-      .select('session_number')
-      .eq('event_id', resolvedEventId)
-      .not('session_number', 'is', null);
-
-    (registrationSessions || []).forEach((row: any) => {
-      if (typeof row.session_number === 'number') {
-        sessions.add(row.session_number);
-      }
-    });
-
-    if (liveState?.current_session && typeof liveState.current_session === 'number') {
-      sessions.add(liveState.current_session);
-    }
-
-    const available_sessions = Array.from(sessions).sort((a, b) => a - b);
-
-    Object.keys(groupsBySession).forEach((sessionKey) => {
-      groupsBySession[sessionKey] = groupsBySession[sessionKey].sort((a, b) => a.localeCompare(b));
-    });
+    const available_sessions_details = sessions.map(s => ({
+      id: s.id,
+      session_number: sessionMap.get(s.id)?.index,
+      status: s.status,
+      name: s.name,
+      start_time: s.start_time,
+    })).sort((a, b) => (a.session_number || 0) - (b.session_number || 0));
 
     res.json({
       event_id: resolvedEventId,
-      scoreboard: scoreboardRows || [],
-      live_state: liveState || null,
-      available_sessions,
-      available_groups_by_session: groupsBySession,
+      scoreboard: scoreboardRows,
+      live_state: liveState,
+      available_sessions: available_sessions_details.map(s => s.session_number).filter(Boolean),
+      available_sessions_details,
+      available_groups_by_session,
     });
-
   } catch (error: any) {
     console.error('Error getting live scoreboard:', error);
     res.status(500).json({ error: 'Failed to get scoreboard', details: error.message });
