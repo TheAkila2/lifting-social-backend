@@ -1148,6 +1148,7 @@ export const getLiveEventsFeed = async (_req: Request, res: Response) => {
 
     const competitionIds = (competitions || []).map((c: any) => c.id);
     let syncStatusByCompetitionId: Record<string, string> = {};
+    let ongoingCompetitionIds = new Set<string>();
 
     if (competitionIds.length > 0) {
       const { data: syncedEvents } = await supabase
@@ -1161,6 +1162,18 @@ export const getLiveEventsFeed = async (_req: Request, res: Response) => {
         }
         return acc;
       }, {});
+
+      const { data: sessions } = await supabase
+        .from('sessions')
+        .select('competition_id, status')
+        .in('competition_id', competitionIds);
+
+      const normalizedLiveStatuses = new Set(['in-progress', 'in_progress', 'live', 'ongoing', 'active']);
+      ongoingCompetitionIds = new Set(
+        (sessions || [])
+          .filter((session: any) => normalizedLiveStatuses.has(String(session?.status || '').toLowerCase().trim()))
+          .map((session: any) => session.competition_id)
+      );
     }
 
     const now = new Date();
@@ -1175,6 +1188,7 @@ export const getLiveEventsFeed = async (_req: Request, res: Response) => {
       end_date: comp.end_date || null,
       status: syncStatusByCompetitionId[comp.id] || comp.status,
       cover_image: comp.cover_image || comp.image_url || null,
+      has_ongoing_sessions: ongoingCompetitionIds.has(comp.id),
     });
 
     const all = (competitions || []).map(mapCompetition);
@@ -1183,7 +1197,7 @@ export const getLiveEventsFeed = async (_req: Request, res: Response) => {
     const isCompletedStatus = (status: string) => ['completed', 'finished'].includes((status || '').toLowerCase());
     const isUpcomingStatus = (status: string) => ['scheduled', 'registration_open', 'entries_closed', 'upcoming'].includes((status || '').toLowerCase());
 
-    const live_now = all.filter((event) => isLiveStatus(event.status));
+    const live_now = all.filter((event) => isLiveStatus(event.status) && event.has_ongoing_sessions === true);
     const completed = all.filter((event) => isCompletedStatus(event.status));
 
     const upcoming = all.filter((event) => {
