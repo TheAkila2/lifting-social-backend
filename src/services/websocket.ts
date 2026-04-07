@@ -196,6 +196,57 @@ const setupDatabaseListeners = () => {
     )
     .subscribe();
 
+  // Listen for athlete metadata changes (DQ toggle, lot updates, etc.)
+  const athletesChannel = supabase
+    .channel('athletes_changes')
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'athletes'
+      },
+      async (payload) => {
+        const athlete = (payload.new || payload.old) as any;
+        if (!athlete?.id) return;
+
+        let eventId: string | null = null;
+
+        // Preferred path: resolve via registration -> competition
+        if (athlete.registration_id) {
+          const { data: registration } = await supabase
+            .from('event_registrations')
+            .select('competition_id')
+            .eq('id', athlete.registration_id)
+            .single();
+
+          eventId = registration?.competition_id || null;
+        }
+
+        // Fallback path: resolve via session -> competition
+        if (!eventId && athlete.session_id) {
+          const { data: session } = await supabase
+            .from('sessions')
+            .select('competition_id')
+            .eq('id', athlete.session_id)
+            .single();
+
+          eventId = session?.competition_id || null;
+        }
+
+        if (!eventId) return;
+
+        await broadcastLiveUpdate(eventId, 'athlete_update', {
+          athlete_id: athlete.id,
+          registration_id: athlete.registration_id || null,
+          lot_number: athlete.lot_number ?? athlete.start_number ?? null,
+          is_dq: athlete.is_dq === true,
+          updated_at: athlete.updated_at || new Date().toISOString(),
+        });
+      }
+    )
+    .subscribe();
+
   console.log('Database listeners initialized');
 };
 

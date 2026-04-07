@@ -968,11 +968,30 @@ export const getLiveScoreboard = async (req: Request, res: Response) => {
     let realAthletes: any[] = [];
 
     if (registrationIds.length > 0) {
-      const { data: athleteRows } = await supabase
+      const athleteSelectWithDq = 'id, name, weight_category, lot_number, start_number, session_id, registration_id, team_id, opening_snatch, opening_clean_jerk, weigh_in_completed_at, weighed_in, body_weight, body_weight_kg, is_dq';
+      const athleteSelectBase = 'id, name, weight_category, lot_number, start_number, session_id, registration_id, team_id, opening_snatch, opening_clean_jerk, weigh_in_completed_at, weighed_in, body_weight, body_weight_kg';
+
+      const { data: athleteRowsWithDq, error: athleteRowsWithDqError } = await supabase
         .from('athletes')
-        .select('id, name, weight_category, lot_number, start_number, session_id, registration_id, team_id, opening_snatch, opening_clean_jerk, weigh_in_completed_at, weighed_in, body_weight, body_weight_kg')
+        .select(athleteSelectWithDq)
         .in('registration_id', registrationIds);
-      realAthletes = athleteRows || [];
+
+      if (athleteRowsWithDqError) {
+        console.warn('Athletes query with is_dq failed, retrying without is_dq column:', athleteRowsWithDqError.message);
+
+        const { data: athleteRowsBase, error: athleteRowsBaseError } = await supabase
+          .from('athletes')
+          .select(athleteSelectBase)
+          .in('registration_id', registrationIds);
+
+        if (athleteRowsBaseError) {
+          throw athleteRowsBaseError;
+        }
+
+        realAthletes = athleteRowsBase || [];
+      } else {
+        realAthletes = athleteRowsWithDq || [];
+      }
     }
 
     const regById = new Map(registrations.map((r: any) => [r.id, r]));
@@ -992,6 +1011,7 @@ export const getLiveScoreboard = async (req: Request, res: Response) => {
           club_name: reg?.club_name || null,
           opening_snatch: athlete.opening_snatch || null,
           opening_clean_jerk: athlete.opening_clean_jerk || null,
+          is_dq: athlete.is_dq === true,
           session_id: resolvedSessionId,
           eligible_for_technical_panel: isEligibleForTechnicalPanel(athlete, resolvedSessionId),
         };
@@ -1043,12 +1063,36 @@ export const getLiveScoreboard = async (req: Request, res: Response) => {
       
       const athleteAttempts = new Map();
       athleteIds.forEach(id => athleteAttempts.set(id, { snatched: [], cj: [] }));
-      
-      attempts.forEach(atm => {
+
+      // Keep only the latest row per athlete/lift_type/attempt_number to avoid stale pending values
+      const latestAttempts = new Map<string, any>();
+      attempts.forEach((atm: any) => {
+        const key = `${atm.athlete_id}:${atm.lift_type}:${atm.attempt_number}`;
+        const existing = latestAttempts.get(key);
+
+        if (!existing) {
+          latestAttempts.set(key, atm);
+          return;
+        }
+
+        const existingTs = new Date(existing.updated_at || existing.created_at || 0).getTime();
+        const atmTs = new Date(atm.updated_at || atm.created_at || 0).getTime();
+
+        if (atmTs >= existingTs) {
+          latestAttempts.set(key, atm);
+        }
+      });
+
+      Array.from(latestAttempts.values()).forEach((atm: any) => {
         const entry = athleteAttempts.get(atm.athlete_id);
         if (!entry) return;
         if (atm.lift_type === 'snatch') entry.snatched.push(atm);
         if (atm.lift_type === 'clean_and_jerk' || atm.lift_type === 'clean_jerk') entry.cj.push(atm);
+      });
+
+      athleteAttempts.forEach((entry: any) => {
+        entry.snatched.sort((a: any, b: any) => (a.attempt_number || 0) - (b.attempt_number || 0));
+        entry.cj.sort((a: any, b: any) => (a.attempt_number || 0) - (b.attempt_number || 0));
       });
 
       scoreboardRows = filteredRows.map((row: any) => {
@@ -1076,6 +1120,7 @@ export const getLiveScoreboard = async (req: Request, res: Response) => {
             session_number: sMeta ? sMeta.index : null,
             group_number: row.group_number,
             club_name: row.club_name,
+            is_dq: row.is_dq === true,
             
             snatch_1_weight: sn1.weight,
             snatch_1_result: sn1.result,
