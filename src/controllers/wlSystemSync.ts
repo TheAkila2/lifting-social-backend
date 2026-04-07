@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { getSupabaseClient } from '../utils/db';
+import { broadcastLiveUpdate } from '../services/websocket';
 
 const resolveOrCreateEventFromWLCompetition = async (supabase: any, wlCompetitionId: string) => {
   if (!wlCompetitionId) return null;
@@ -767,7 +768,7 @@ export const updateLiveCompetitionState = async (req: Request, res: Response) =>
 };
 
 /**
- * Webhook: Receive athlete status updates (DQ/lot) from WL-System
+ * Webhook endpoint: WL-System athlete status updates (DQ / reinstated)
  * POST /api/wl-system/sync/athlete-status
  */
 export const receiveAthleteStatusUpdate = async (req: Request, res: Response) => {
@@ -777,61 +778,93 @@ export const receiveAthleteStatusUpdate = async (req: Request, res: Response) =>
     const {
       wl_competition_id,
       wl_athlete_id,
+      athlete_id,
+      registration_id,
+      status,
       is_dq,
-      lot_number,
     } = req.body || {};
 
-    if (!wl_athlete_id) {
-      return res.status(400).json({ error: 'wl_athlete_id is required' });
+    if (!wl_competition_id) {
+      return res.status(400).json({ error: 'Missing required field: wl_competition_id' });
     }
 
-    let eventId: string | null = null;
-    if (wl_competition_id) {
-      const event = await resolveOrCreateEventFromWLCompetition(supabase, wl_competition_id);
-      eventId = event?.id || null;
+    const event = await resolveOrCreateEventFromWLCompetition(supabase, wl_competition_id);
+    if (!event?.id) {
+      return res.status(404).json({ error: 'Event not found for wl_competition_id' });
     }
 
-    let registrationId: string | null = null;
-    let regQuery = supabase
-      .from('event_registrations')
-      .select('id')
-      .or(`wl_athlete_id.eq.${wl_athlete_id},id.eq.${wl_athlete_id}`)
-      .limit(1);
+    const normalizedStatus = String(status || '').toLowerCase();
+    const dqValue = typeof is_dq === 'boolean'
+      ? is_dq
+      : normalizedStatus === 'dq' || normalizedStatus === 'disqualified';
 
-    if (eventId) {
-      regQuery = regQuery.eq('event_id', eventId);
+    let resolvedAthleteId: string | null = athlete_id || null;
+    let resolvedRegistrationId: string | null = registration_id || null;
+
+    // Resolve by WL athlete id when provided.
+    if (!resolvedAthleteId && wl_athlete_id) {
+      const { data: athleteByWl } = await supabase
+        .from('athletes')
+        .select('id, registration_id')
+        .or(`wl_athlete_id.eq.${wl_athlete_id},id.eq.${wl_athlete_id}`)
+        .single();
+
+      if (athleteByWl?.id) {
+        resolvedAthleteId = athleteByWl.id;
+        resolvedRegistrationId = resolvedRegistrationId || athleteByWl.registration_id || null;
+      }
     }
 
-    const { data: registrations } = await regQuery;
-    if (registrations && registrations.length > 0) {
-      registrationId = registrations[0].id;
+    // Resolve athlete id from registration id when only registration is known.
+    if (!resolvedAthleteId && resolvedRegistrationId) {
+      const { data: athleteByReg } = await supabase
+        .from('athletes')
+        .select('id')
+        .eq('registration_id', resolvedRegistrationId)
+        .single();
+      resolvedAthleteId = athleteByReg?.id || null;
     }
 
-    let athleteQuery = supabase.from('athletes').update({
-      is_dq: is_dq === true,
-      ...(lot_number !== undefined && lot_number !== null ? { lot_number } : {}),
+    // Best-effort write to athletes.is_dq (column may not exist in some environments).
+    if (resolvedAthleteId) {
+      const { error: athleteUpdateError } = await supabase
+        .from('athletes')
+        .update({ is_dq: dqValue, updated_at: new Date().toISOString() })
+        .eq('id', resolvedAthleteId);
+
+      if (athleteUpdateError && !String(athleteUpdateError.message || '').includes('column') ) {
+        throw athleteUpdateError;
+      }
+    }
+
+    // Keep event registration status aligned when registration is known.
+    if (resolvedRegistrationId) {
+      const nextStatus = dqValue ? 'disqualified' : 'approved';
+      await supabase
+        .from('event_registrations')
+        .update({ status: nextStatus, updated_at: new Date().toISOString() })
+        .eq('id', resolvedRegistrationId);
+    }
+
+    // Push immediate update to live scoreboard clients.
+    await broadcastLiveUpdate(event.id, 'athlete_update', {
+      athlete_id: resolvedAthleteId,
+      registration_id: resolvedRegistrationId,
+      is_dq: dqValue,
+      status: dqValue ? 'disqualified' : 'approved',
       updated_at: new Date().toISOString(),
     });
 
-    if (registrationId) {
-      athleteQuery = athleteQuery.eq('registration_id', registrationId);
-    } else {
-      athleteQuery = athleteQuery.or(`id.eq.${wl_athlete_id},registration_id.eq.${wl_athlete_id}`);
-    }
-
-    const { data: updatedAthletes, error } = await athleteQuery.select('id, registration_id, is_dq, lot_number');
-
-    if (error) throw error;
-
-    res.json({
-      success: true,
+    return res.json({
       message: 'Athlete status synced',
-      updated_count: updatedAthletes?.length || 0,
-      athletes: updatedAthletes || [],
+      event_id: event.id,
+      athlete_id: resolvedAthleteId,
+      registration_id: resolvedRegistrationId,
+      is_dq: dqValue,
     });
   } catch (error: any) {
     console.error('Error syncing athlete status:', error);
-    res.status(500).json({ error: 'Failed to sync athlete status', details: error.message });
+    return res.status(500).json({ error: 'Failed to sync athlete status', details: error.message });
   }
 };
 
@@ -1133,48 +1166,64 @@ export const getLiveScoreboard = async (req: Request, res: Response) => {
       const athleteAttempts = new Map();
       athleteIds.forEach(id => athleteAttempts.set(id, { snatched: [], cj: [] }));
 
-      // Keep only the latest row per athlete/lift_type/attempt_number to avoid stale pending values
-      const latestAttempts = new Map<string, any>();
-      attempts.forEach((atm: any) => {
-        const key = `${atm.athlete_id}:${atm.lift_type}:${atm.attempt_number}`;
-        const existing = latestAttempts.get(key);
+      const attemptTimestamp = (atm: any) => {
+        const updated = atm?.updated_at ? new Date(atm.updated_at).getTime() : 0;
+        const created = atm?.created_at ? new Date(atm.created_at).getTime() : 0;
+        return Math.max(updated || 0, created || 0, 0);
+      };
 
-        if (!existing) {
-          latestAttempts.set(key, atm);
-          return;
-        }
+      const compareAttempts = (a: any, b: any) => {
+        const tsA = attemptTimestamp(a);
+        const tsB = attemptTimestamp(b);
+        if (tsA !== tsB) return tsA - tsB;
+        return (a?.id || '').localeCompare(b?.id || '');
+      };
 
-        const existingTs = new Date(existing.updated_at || existing.created_at || 0).getTime();
-        const atmTs = new Date(atm.updated_at || atm.created_at || 0).getTime();
+      const pickLatestByAttemptNumber = (rows: any[]) => {
+        const byNumber = new Map<number, any>();
+        rows.forEach((row: any) => {
+          const num = Number(row?.attempt_number);
+          if (!num || num < 1 || num > 3) return;
+          const existing = byNumber.get(num);
+          if (!existing || compareAttempts(existing, row) < 0) {
+            byNumber.set(num, row);
+          }
+        });
 
-        if (atmTs >= existingTs) {
-          latestAttempts.set(key, atm);
-        }
-      });
+        return [1, 2, 3].map((num) => byNumber.get(num) || null);
+      };
 
-      Array.from(latestAttempts.values()).forEach((atm: any) => {
+      attempts.forEach(atm => {
         const entry = athleteAttempts.get(atm.athlete_id);
         if (!entry) return;
         if (atm.lift_type === 'snatch') entry.snatched.push(atm);
         if (atm.lift_type === 'clean_and_jerk' || atm.lift_type === 'clean_jerk') entry.cj.push(atm);
       });
 
-      athleteAttempts.forEach((entry: any) => {
-        entry.snatched.sort((a: any, b: any) => (a.attempt_number || 0) - (b.attempt_number || 0));
-        entry.cj.sort((a: any, b: any) => (a.attempt_number || 0) - (b.attempt_number || 0));
-      });
-
       scoreboardRows = filteredRows.map((row: any) => {
          const atts = athleteAttempts.get(row.id) || { snatched: [], cj: [] };
-        const sn1 = atts.snatched[0] || (row.opening_snatch ? { weight: row.opening_snatch, result: 'pending' } : {});
-         const sn2 = atts.snatched[1] || {};
-         const sn3 = atts.snatched[2] || {};
-        const cj1 = atts.cj[0] || (row.opening_clean_jerk ? { weight: row.opening_clean_jerk, result: 'pending' } : {});
-         const cj2 = atts.cj[1] || {};
-         const cj3 = atts.cj[2] || {};
-         
-         const bestSnatch = Math.max(0, ...atts.snatched.filter((a:any) => a.result === 'good_lift' || a.result === 'good').map((a:any) => parseFloat(a.weight) || 0));
-         const bestCj = Math.max(0, ...atts.cj.filter((a:any) => a.result === 'good_lift' || a.result === 'good').map((a:any) => parseFloat(a.weight) || 0));
+         const [sn1Latest, sn2Latest, sn3Latest] = pickLatestByAttemptNumber(atts.snatched || []);
+         const [cj1Latest, cj2Latest, cj3Latest] = pickLatestByAttemptNumber(atts.cj || []);
+
+         const sn1 = sn1Latest || (row.opening_snatch ? { weight: row.opening_snatch, result: 'pending' } : {});
+         const sn2 = sn2Latest || {};
+         const sn3 = sn3Latest || {};
+         const cj1 = cj1Latest || (row.opening_clean_jerk ? { weight: row.opening_clean_jerk, result: 'pending' } : {});
+         const cj2 = cj2Latest || {};
+         const cj3 = cj3Latest || {};
+
+         const normalizeResult = (value: any) => String(value || '').toLowerCase().replace(/\s+/g, '_').replace(/-/g, '_');
+         const isGoodLift = (value: any) => {
+           const normalized = normalizeResult(value);
+           return normalized === 'good' || normalized === 'good_lift' || normalized === 'success';
+         };
+
+         const bestSnatch = Math.max(0, ...[sn1Latest, sn2Latest, sn3Latest]
+           .filter((a: any) => a && isGoodLift(a.result))
+           .map((a: any) => parseFloat(a.weight) || 0));
+         const bestCj = Math.max(0, ...[cj1Latest, cj2Latest, cj3Latest]
+           .filter((a: any) => a && isGoodLift(a.result))
+           .map((a: any) => parseFloat(a.weight) || 0));
          const total = bestSnatch > 0 && bestCj > 0 ? bestSnatch + bestCj : 0;
          
          const sMeta = sessionMap.get(row.session_id);
