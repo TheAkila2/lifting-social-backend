@@ -767,6 +767,75 @@ export const updateLiveCompetitionState = async (req: Request, res: Response) =>
 };
 
 /**
+ * Webhook: Receive athlete status updates (DQ/lot) from WL-System
+ * POST /api/wl-system/sync/athlete-status
+ */
+export const receiveAthleteStatusUpdate = async (req: Request, res: Response) => {
+  const supabase = getSupabaseClient();
+
+  try {
+    const {
+      wl_competition_id,
+      wl_athlete_id,
+      is_dq,
+      lot_number,
+    } = req.body || {};
+
+    if (!wl_athlete_id) {
+      return res.status(400).json({ error: 'wl_athlete_id is required' });
+    }
+
+    let eventId: string | null = null;
+    if (wl_competition_id) {
+      const event = await resolveOrCreateEventFromWLCompetition(supabase, wl_competition_id);
+      eventId = event?.id || null;
+    }
+
+    let registrationId: string | null = null;
+    let regQuery = supabase
+      .from('event_registrations')
+      .select('id')
+      .or(`wl_athlete_id.eq.${wl_athlete_id},id.eq.${wl_athlete_id}`)
+      .limit(1);
+
+    if (eventId) {
+      regQuery = regQuery.eq('event_id', eventId);
+    }
+
+    const { data: registrations } = await regQuery;
+    if (registrations && registrations.length > 0) {
+      registrationId = registrations[0].id;
+    }
+
+    let athleteQuery = supabase.from('athletes').update({
+      is_dq: is_dq === true,
+      ...(lot_number !== undefined && lot_number !== null ? { lot_number } : {}),
+      updated_at: new Date().toISOString(),
+    });
+
+    if (registrationId) {
+      athleteQuery = athleteQuery.eq('registration_id', registrationId);
+    } else {
+      athleteQuery = athleteQuery.or(`id.eq.${wl_athlete_id},registration_id.eq.${wl_athlete_id}`);
+    }
+
+    const { data: updatedAthletes, error } = await athleteQuery.select('id, registration_id, is_dq, lot_number');
+
+    if (error) throw error;
+
+    res.json({
+      success: true,
+      message: 'Athlete status synced',
+      updated_count: updatedAthletes?.length || 0,
+      athletes: updatedAthletes || [],
+    });
+  } catch (error: any) {
+    console.error('Error syncing athlete status:', error);
+    res.status(500).json({ error: 'Failed to sync athlete status', details: error.message });
+  }
+};
+
+/**
  * Sync available sessions/groups from WL-System for live scoreboard selectors
  * POST /api/wl-system/sync/sessions
  */
