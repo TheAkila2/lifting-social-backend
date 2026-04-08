@@ -996,6 +996,11 @@ export const getLiveScoreboard = async (req: Request, res: Response) => {
   const supabase = getSupabaseClient();
   
   try {
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.set('Pragma', 'no-cache');
+    res.set('Expires', '0');
+    res.set('Surrogate-Control', 'no-store');
+
     const { eventId } = req.params;
     let { session, group, category } = req.query;
 
@@ -1203,18 +1208,31 @@ export const getLiveScoreboard = async (req: Request, res: Response) => {
         return (a?.id || '').localeCompare(b?.id || '');
       };
 
+      const isResolvedAttemptResult = (value: any) => {
+        const normalized = String(value || '').toLowerCase().trim().replace(/\s+/g, '_').replace(/-/g, '_');
+        return normalized.length > 0 && normalized !== 'pending';
+      };
+
       const pickLatestByAttemptNumber = (rows: any[]) => {
-        const byNumber = new Map<number, any>();
+        const byNumber = new Map<number, any[]>();
+
         rows.forEach((row: any) => {
           const num = Number(row?.attempt_number);
           if (!num || num < 1 || num > 3) return;
-          const existing = byNumber.get(num);
-          if (!existing || compareAttempts(existing, row) < 0) {
-            byNumber.set(num, row);
-          }
+          if (!byNumber.has(num)) byNumber.set(num, []);
+          byNumber.get(num)!.push(row);
         });
 
-        return [1, 2, 3].map((num) => byNumber.get(num) || null);
+        const chosen = new Map<number, any>();
+        byNumber.forEach((attemptRows, num) => {
+          const resolvedRows = attemptRows.filter((row) => isResolvedAttemptResult(row?.result));
+          const pool = resolvedRows.length > 0 ? resolvedRows : attemptRows;
+
+          const latest = pool.slice().sort((a, b) => compareAttempts(b, a))[0] || null;
+          if (latest) chosen.set(num, latest);
+        });
+
+        return [1, 2, 3].map((num) => chosen.get(num) || null);
       };
 
       attempts.forEach(atm => {
@@ -1239,6 +1257,14 @@ export const getLiveScoreboard = async (req: Request, res: Response) => {
          const resultRow = resultsByRegistrationId.get(String(row.registration_id || '')) || null;
 
          const normalizeResult = (value: any) => String(value || '').toLowerCase().trim().replace(/\s+/g, '_').replace(/-/g, '_');
+         const normalizeAttemptResult = (value: any) => {
+           const normalized = normalizeResult(value);
+           if (normalized === 'good' || normalized === 'good_lift' || normalized === 'success') return 'good_lift';
+           if (normalized === 'no_lift' || normalized === 'bad' || normalized === 'fail' || normalized === 'failed') return 'no_lift';
+           if (normalized === 'not_attempted' || normalized === 'na') return 'not_attempted';
+           if (!normalized) return null;
+           return normalized;
+         };
          const isGoodLift = (value: any) => {
            const normalized = normalizeResult(value);
            return normalized === 'good' || normalized === 'good_lift' || normalized === 'success';
@@ -1250,15 +1276,25 @@ export const getLiveScoreboard = async (req: Request, res: Response) => {
          };
 
          const pickDisplayAttempt = (fallbackAttempt: any, resultWeight: any, resultValue: any) => {
-           if (resultWeight !== null && resultWeight !== undefined) {
+           // Always prefer latest attempt data from WL-System session operations.
+           const attemptWeight = Number(fallbackAttempt?.weight ?? fallbackAttempt?.requested_weight);
+           const hasAttemptWeight = Number.isFinite(attemptWeight) && attemptWeight > 0;
+
+           if (fallbackAttempt && hasAttemptWeight) {
              return {
-               weight: resultWeight,
-               result: resultValue ?? fallbackAttempt?.result ?? null,
+               weight: attemptWeight,
+               result: normalizeAttemptResult(fallbackAttempt.result),
              };
            }
 
-           if (fallbackAttempt && fallbackAttempt.weight !== undefined) {
-             return fallbackAttempt;
+           const numericResultWeight = Number(resultWeight);
+           const hasValidResultWeight = Number.isFinite(numericResultWeight) && numericResultWeight > 0;
+
+           if (hasValidResultWeight) {
+             return {
+               weight: numericResultWeight,
+               result: normalizeAttemptResult(resultValue),
+             };
            }
 
            return {};
@@ -1273,10 +1309,10 @@ export const getLiveScoreboard = async (req: Request, res: Response) => {
 
          const calculatedBestSnatch = Math.max(0, ...[sn1Display, sn2Display, sn3Display]
            .filter((a: any) => a && isGoodLift(a.result))
-           .map((a: any) => getNumeric(a.weight)));
+           .map((a: any) => getNumeric(a.weight ?? a.requested_weight)));
          const calculatedBestCj = Math.max(0, ...[cj1Display, cj2Display, cj3Display]
            .filter((a: any) => a && isGoodLift(a.result))
-           .map((a: any) => getNumeric(a.weight)));
+           .map((a: any) => getNumeric(a.weight ?? a.requested_weight)));
 
          const bestSnatch = Math.max(getNumeric(resultRow?.best_snatch), calculatedBestSnatch);
          const bestCj = Math.max(getNumeric(resultRow?.best_clean_jerk), calculatedBestCj);
