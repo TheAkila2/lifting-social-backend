@@ -1154,14 +1154,27 @@ export const getLiveScoreboard = async (req: Request, res: Response) => {
 
     if (filteredRows.length > 0) {
       const athleteIds = filteredRows.map((r: any) => r.id);
+      const registrationIds = filteredRows
+        .map((r: any) => r.registration_id)
+        .filter((id: any) => !!id);
       
       const { data: attemptsData } = await supabase
         .from('attempts')
         .select('*')
         .in('athlete_id', athleteIds)
         .order('attempt_number', { ascending: true });
+
+      const { data: competitionResultsData } = await supabase
+        .from('competition_results')
+        .select('*')
+        .eq('event_id', resolvedEventId)
+        .in('registration_id', registrationIds);
         
       const attempts = attemptsData || [];
+      const competitionResults = competitionResultsData || [];
+      const resultsByRegistrationId = new Map(
+        competitionResults.map((result: any) => [String(result.registration_id), result])
+      );
       
       const athleteAttempts = new Map();
       athleteIds.forEach(id => athleteAttempts.set(id, { snatched: [], cj: [] }));
@@ -1212,19 +1225,53 @@ export const getLiveScoreboard = async (req: Request, res: Response) => {
          const cj2 = cj2Latest || {};
          const cj3 = cj3Latest || {};
 
-         const normalizeResult = (value: any) => String(value || '').toLowerCase().replace(/\s+/g, '_').replace(/-/g, '_');
+         const resultRow = resultsByRegistrationId.get(String(row.registration_id || '')) || null;
+
+         const normalizeResult = (value: any) => String(value || '').toLowerCase().trim().replace(/\s+/g, '_').replace(/-/g, '_');
          const isGoodLift = (value: any) => {
            const normalized = normalizeResult(value);
            return normalized === 'good' || normalized === 'good_lift' || normalized === 'success';
          };
 
-         const bestSnatch = Math.max(0, ...[sn1Latest, sn2Latest, sn3Latest]
+         const getNumeric = (value: any) => {
+           const parsed = Number(value);
+           return Number.isFinite(parsed) ? parsed : 0;
+         };
+
+         const pickDisplayAttempt = (fallbackAttempt: any, resultWeight: any, resultValue: any) => {
+           if (resultWeight !== null && resultWeight !== undefined) {
+             return {
+               weight: resultWeight,
+               result: resultValue ?? fallbackAttempt?.result ?? null,
+             };
+           }
+
+           if (fallbackAttempt && fallbackAttempt.weight !== undefined) {
+             return fallbackAttempt;
+           }
+
+           return {};
+         };
+
+         const sn1Display = pickDisplayAttempt(sn1, resultRow?.snatch_1_weight, resultRow?.snatch_1_result);
+         const sn2Display = pickDisplayAttempt(sn2, resultRow?.snatch_2_weight, resultRow?.snatch_2_result);
+         const sn3Display = pickDisplayAttempt(sn3, resultRow?.snatch_3_weight, resultRow?.snatch_3_result);
+         const cj1Display = pickDisplayAttempt(cj1, resultRow?.clean_jerk_1_weight, resultRow?.clean_jerk_1_result);
+         const cj2Display = pickDisplayAttempt(cj2, resultRow?.clean_jerk_2_weight, resultRow?.clean_jerk_2_result);
+         const cj3Display = pickDisplayAttempt(cj3, resultRow?.clean_jerk_3_weight, resultRow?.clean_jerk_3_result);
+
+         const calculatedBestSnatch = Math.max(0, ...[sn1Display, sn2Display, sn3Display]
            .filter((a: any) => a && isGoodLift(a.result))
-           .map((a: any) => parseFloat(a.weight) || 0));
-         const bestCj = Math.max(0, ...[cj1Latest, cj2Latest, cj3Latest]
+           .map((a: any) => getNumeric(a.weight)));
+         const calculatedBestCj = Math.max(0, ...[cj1Display, cj2Display, cj3Display]
            .filter((a: any) => a && isGoodLift(a.result))
-           .map((a: any) => parseFloat(a.weight) || 0));
-         const total = bestSnatch > 0 && bestCj > 0 ? bestSnatch + bestCj : 0;
+           .map((a: any) => getNumeric(a.weight)));
+
+         const bestSnatch = Math.max(getNumeric(resultRow?.best_snatch), calculatedBestSnatch);
+         const bestCj = Math.max(getNumeric(resultRow?.best_clean_jerk), calculatedBestCj);
+
+         const storedTotal = getNumeric(resultRow?.total);
+         const total = storedTotal > 0 ? storedTotal : (bestSnatch > 0 && bestCj > 0 ? bestSnatch + bestCj : 0);
          
          const sMeta = sessionMap.get(row.session_id);
 
@@ -1240,23 +1287,25 @@ export const getLiveScoreboard = async (req: Request, res: Response) => {
             club_name: row.club_name,
             is_dq: row.is_dq === true,
             
-            snatch_1_weight: sn1.weight,
-            snatch_1_result: sn1.result,
-            snatch_2_weight: sn2.weight,
-            snatch_2_result: sn2.result,
-            snatch_3_weight: sn3.weight,
-            snatch_3_result: sn3.result,
+            snatch_1_weight: sn1Display.weight,
+            snatch_1_result: sn1Display.result,
+            snatch_2_weight: sn2Display.weight,
+            snatch_2_result: sn2Display.result,
+            snatch_3_weight: sn3Display.weight,
+            snatch_3_result: sn3Display.result,
             best_snatch: bestSnatch > 0 ? bestSnatch : null,
             
-            clean_jerk_1_weight: cj1.weight,
-            clean_jerk_1_result: cj1.result,
-            clean_jerk_2_weight: cj2.weight,
-            clean_jerk_2_result: cj2.result,
-            clean_jerk_3_weight: cj3.weight,
-            clean_jerk_3_result: cj3.result,
+            clean_jerk_1_weight: cj1Display.weight,
+            clean_jerk_1_result: cj1Display.result,
+            clean_jerk_2_weight: cj2Display.weight,
+            clean_jerk_2_result: cj2Display.result,
+            clean_jerk_3_weight: cj3Display.weight,
+            clean_jerk_3_result: cj3Display.result,
             best_clean_jerk: bestCj > 0 ? bestCj : null,
             
             total: total > 0 ? total : null,
+            category_rank: getNumeric(resultRow?.category_rank) > 0 ? getNumeric(resultRow?.category_rank) : null,
+            medals: resultRow?.medals || { gold: false, silver: false, bronze: false },
          };
       }).sort((a: any, b: any) => (a.lot_number || 9999) - (b.lot_number || 9999));
     }
