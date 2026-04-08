@@ -1053,7 +1053,11 @@ export const getLiveScoreboard = async (req: Request, res: Response) => {
     };
 
     const isEligibleForTechnicalPanel = (athlete: any, resolvedSessionId: string | null) => {
-      const hasWeighIn = !!(athlete.weigh_in_completed_at || athlete.weighed_in === true || athlete.body_weight !== null || athlete.body_weight_kg !== null);
+      const hasWeighIn = !!(
+        athlete.weigh_in_completed_at ||
+        athlete.weighed_in === true ||
+        athlete.weigh_in_status === 'completed'
+      );
       return hasWeighIn && !!resolvedSessionId;
     };
 
@@ -1103,12 +1107,19 @@ export const getLiveScoreboard = async (req: Request, res: Response) => {
       sourceRows = realAthletes.map((athlete: any) => {
         const reg = regById.get(athlete.registration_id);
         const resolvedSessionId = getResolvedSessionId(athlete);
+        const rawBodyWeight = athlete.body_weight ?? athlete.body_weight_kg ?? null;
+        const bodyWeight = rawBodyWeight !== null && rawBodyWeight !== undefined
+          ? Number(rawBodyWeight)
+          : null;
+
         return {
           id: athlete.id,
           registration_id: athlete.registration_id,
           athlete_name: athlete.name,
           weight_category: athlete.weight_category,
           lot_number: athlete.lot_number || athlete.start_number || null,
+          start_number: athlete.start_number || null,
+          body_weight: Number.isFinite(bodyWeight as number) ? bodyWeight : null,
           group_number: reg?.group_number || null,
           club_name: reg?.club_name || null,
           opening_snatch: athlete.opening_snatch || null,
@@ -1282,6 +1293,8 @@ export const getLiveScoreboard = async (req: Request, res: Response) => {
             athlete_name: row.athlete_name || null,
             weight_category: row.weight_category,
             lot_number: row.lot_number,
+            start_number: row.start_number,
+            body_weight: row.body_weight,
             session_number: sMeta ? sMeta.index : null,
             group_number: row.group_number,
             club_name: row.club_name,
@@ -1308,6 +1321,50 @@ export const getLiveScoreboard = async (req: Request, res: Response) => {
             medals: resultRow?.medals || { gold: false, silver: false, bronze: false },
          };
       }).sort((a: any, b: any) => (a.lot_number || 9999) - (b.lot_number || 9999));
+
+      // Canonical category ranks aligned with Technical Panel logic:
+      // total desc, bodyweight asc, start_number asc, then lot/name.
+      const rowsWithRanks = scoreboardRows.map((row: any) => ({
+        ...row,
+        category_rank: null,
+      }));
+
+      const groups = new Map<string, any[]>();
+      rowsWithRanks.forEach((row: any) => {
+        const key = `${row.session_number || 'unknown'}::${String(row.weight_category || '').trim()}`;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key)!.push(row);
+      });
+
+      groups.forEach((groupRows) => {
+        const ranked = groupRows
+          .filter((row: any) => row.is_dq !== true && Number(row.total || 0) > 0)
+          .sort((a: any, b: any) => {
+            const totalA = Number(a.total || 0);
+            const totalB = Number(b.total || 0);
+            if (totalA !== totalB) return totalB - totalA;
+
+            const bodyA = a.body_weight ?? Number.MAX_SAFE_INTEGER;
+            const bodyB = b.body_weight ?? Number.MAX_SAFE_INTEGER;
+            if (bodyA !== bodyB) return bodyA - bodyB;
+
+            const startA = a.start_number ?? Number.MAX_SAFE_INTEGER;
+            const startB = b.start_number ?? Number.MAX_SAFE_INTEGER;
+            if (startA !== startB) return startA - startB;
+
+            const lotA = a.lot_number ?? Number.MAX_SAFE_INTEGER;
+            const lotB = b.lot_number ?? Number.MAX_SAFE_INTEGER;
+            if (lotA !== lotB) return lotA - lotB;
+
+            return String(a.athlete_name || '').localeCompare(String(b.athlete_name || ''));
+          });
+
+        ranked.forEach((row: any, idx: number) => {
+          row.category_rank = idx + 1;
+        });
+      });
+
+      scoreboardRows = rowsWithRanks;
     }
 
     let liveState = null;

@@ -8,7 +8,8 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
     "seed": "ts-node src/seed.ts",
-    "check-users": "npm run build && node check-users.mjs"
+    "check-users": "npm run build && node check-users.mjs",
+    "verify:scoreboard": "ts-node src/scripts/verifyScoreboardParity.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.93.1",
