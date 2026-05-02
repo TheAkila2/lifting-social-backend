@@ -5,7 +5,6 @@ import * as bundlesCtrl from './controllers/bundles'
 import * as bundleProductsCtrl from './controllers/bundleProducts'
 import * as uploadsCtrl from './controllers/uploads'
 import * as paymentsCtrl from './controllers/payments'
-import * as storiesCtrl from './controllers/stories'
 import * as eventsCtrl from './controllers/events'
 import * as coachesCtrl from './controllers/coaches'
 import * as statsCtrl from './controllers/stats'
@@ -13,7 +12,6 @@ import * as profileCtrl from './controllers/profile'
 import * as ordersCtrl from './controllers/orders'
 import * as programsCtrl from './controllers/programs'
 import * as chatCtrl from './controllers/chat'
-import * as rssCtrl from './controllers/rss'
 import * as eventRegCtrl from './controllers/eventRegistrations'
 import * as wlSystemCtrl from './controllers/wlSystemSync'
 import * as reviewsCtrl from './controllers/reviews'
@@ -51,13 +49,6 @@ router.get('/api/bundle-products/:id', bundleProductsCtrl.getBundleProduct)
 router.post('/api/bundle-products', requireAdmin, bundleProductsCtrl.createBundleProduct)
 router.put('/api/bundle-products/:id', requireAdmin, bundleProductsCtrl.updateBundleProduct)
 router.delete('/api/bundle-products/:id', requireAdmin, bundleProductsCtrl.deleteBundleProduct)
-
-// Stories (public reads, admin-only writes)
-router.get('/api/stories', storiesCtrl.listStories)
-router.get('/api/stories/:slug', storiesCtrl.getStory)
-router.post('/api/stories', requireAdmin, storiesCtrl.createStory)
-router.put('/api/stories/:id', requireAdmin, storiesCtrl.updateStory)
-router.delete('/api/stories/:id', requireAdmin, storiesCtrl.deleteStory)
 
 // Events (public reads, admin writes, authenticated users can register)
 router.get('/api/events', eventsCtrl.listEvents)
@@ -203,16 +194,6 @@ router.post('/api/programs/cancel', requireAuth, programsCtrl.cancelEnrollment)
 
 // Chat (proxies to Python AI service)
 router.post('/api/chat', chatCtrl.handleChat)
-
-// RSS Feeds (admin manages feeds, public can see them)
-router.get('/api/rss-feeds', rssCtrl.listRSSFeeds)
-router.get('/api/rss-feeds/:id', rssCtrl.getRSSFeed)
-router.post('/api/rss-feeds', requireAdmin, rssCtrl.createRSSFeed)
-router.put('/api/rss-feeds/:id', requireAdmin, rssCtrl.updateRSSFeed)
-router.delete('/api/rss-feeds/:id', requireAdmin, rssCtrl.deleteRSSFeed)
-router.post('/api/rss-feeds/refresh', requireAdmin, rssCtrl.refreshAllFeeds)
-router.post('/api/rss-feeds/:id/refresh', requireAdmin, rssCtrl.refreshSingleFeed)
-router.get('/api/rss-feeds/cron/status', requireAdmin, rssCtrl.getCronStatus)
 
 // WL-System Integration (webhooks from WL-System - no auth required for incoming webhooks)
 router.post('/api/wl-system/sync/competition', wlSystemCtrl.syncCompetitionFromWLSystem)
