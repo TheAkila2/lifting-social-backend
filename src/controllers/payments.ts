@@ -3,6 +3,12 @@ import { AuthRequest } from '../middleware/auth'
 import { getSupabaseClient } from '../utils/db'
 import crypto from 'crypto'
 import { sendEmail, getOrderStatusUpdateEmail } from '../services/email'
+import { 
+  sendOrderConfirmationSMS, 
+  sendPaymentConfirmationSMS, 
+  sendAdminOrderNotificationSMS,
+  sendOrderCancelledSMS 
+} from '../lib/sms'
 
 interface PayHereHashParams {
   merchant_id: string
@@ -191,7 +197,7 @@ export async function paymentWebhook(req: Request, res: Response) {
 
     console.log(`Order ${order_id} updated: payment=${payment_status}, order=${order_status}`)
     
-    // Send email notification on successful payment
+    // Send notifications on successful payment
     if (status_code === 2) {
       try {
         const { data: order } = await supabase
@@ -203,10 +209,11 @@ export async function paymentWebhook(req: Request, res: Response) {
         if (order) {
           const { data: user } = await supabase
             .from('website_users')
-            .select('email, name')
+            .select('email, name, phone')
             .eq('id', order.user_id)
             .single()
           
+          // Send email notification
           if (user?.email) {
             const emailHtml = getOrderStatusUpdateEmail({
               orderNumber: order.order_number,
@@ -222,10 +229,88 @@ export async function paymentWebhook(req: Request, res: Response) {
             
             console.log(`📧 Payment success email sent to ${user.email}`)
           }
+
+          // Send SMS notification to customer
+          const customerPhone = order.shipping_address?.phone || user?.phone
+          const customerName = user?.name || order.shipping_address?.fullName || 'Customer'
+          
+          if (customerPhone) {
+            try {
+              const smsResult = await sendOrderConfirmationSMS(
+                customerPhone,
+                order.order_number,
+                customerName
+              )
+              
+              if (smsResult.success) {
+                console.log(`✅ Order confirmation SMS sent to ${customerPhone}`)
+              } else {
+                console.warn(`⚠️ Order confirmation SMS failed: ${smsResult.message}`)
+              }
+            } catch (smsError) {
+              console.error('Error sending order confirmation SMS:', smsError)
+            }
+          }
+
+          // Send admin notification SMS
+          try {
+            const adminSmsResult = await sendAdminOrderNotificationSMS(
+              order.order_number,
+              customerName,
+              customerPhone || 'N/A',
+              order.total
+            )
+            
+            if (adminSmsResult.success) {
+              console.log(`✅ Admin notification SMS sent`)
+            } else {
+              console.warn(`⚠️ Admin notification SMS failed: ${adminSmsResult.message}`)
+            }
+          } catch (adminSmsError) {
+            console.error('Error sending admin SMS:', adminSmsError)
+            // Don't fail if admin SMS fails
+          }
         }
-      } catch (emailError) {
-        console.error('Failed to send payment success email:', emailError)
-        // Don't fail the webhook if email fails
+      } catch (notificationError) {
+        console.error('Failed to send payment notifications:', notificationError)
+        // Don't fail the webhook if notifications fail
+      }
+    }
+
+    // Send cancellation SMS if payment failed
+    if (status_code === -1 || status_code === -2 || status_code === -3) {
+      try {
+        const { data: order } = await supabase
+          .from('orders')
+          .select('*, user_id')
+          .eq('id', order_id)
+          .single()
+        
+        if (order) {
+          const { data: user } = await supabase
+            .from('website_users')
+            .select('name, phone')
+            .eq('id', order.user_id)
+            .single()
+          
+          const customerPhone = order.shipping_address?.phone || user?.phone
+          const customerName = user?.name || order.shipping_address?.fullName || 'Customer'
+          
+          if (customerPhone) {
+            try {
+              await sendOrderCancelledSMS(
+                customerPhone,
+                order.order_number,
+                customerName
+              )
+              console.log(`✅ Order cancellation SMS sent to ${customerPhone}`)
+            } catch (smsError) {
+              console.error('Error sending cancellation SMS:', smsError)
+            }
+          }
+        }
+      } catch (cancelError) {
+        console.error('Error handling order cancellation SMS:', cancelError)
       }
     }
     

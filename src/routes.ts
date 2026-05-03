@@ -178,6 +178,7 @@ router.get('/api/reviews/check/:productId', reviewsCtrl.checkUserReview)
 // Orders (admin)
 router.get('/api/admin/orders', requireAdmin, ordersCtrl.getAllOrders)
 router.put('/api/admin/orders/:id/status', requireAdmin, ordersCtrl.updateOrderStatus)
+router.delete('/api/admin/orders/:id', requireAdmin, ordersCtrl.deleteOrder)
 
 // Reviews (admin)
 router.get('/api/admin/reviews', requireAdmin, reviewsCtrl.getAllReviews)

@@ -40,7 +40,6 @@ const bundlesCtrl = __importStar(require("./controllers/bundles"));
 const bundleProductsCtrl = __importStar(require("./controllers/bundleProducts"));
 const uploadsCtrl = __importStar(require("./controllers/uploads"));
 const paymentsCtrl = __importStar(require("./controllers/payments"));
-const storiesCtrl = __importStar(require("./controllers/stories"));
 const eventsCtrl = __importStar(require("./controllers/events"));
 const coachesCtrl = __importStar(require("./controllers/coaches"));
 const statsCtrl = __importStar(require("./controllers/stats"));
@@ -48,7 +47,6 @@ const profileCtrl = __importStar(require("./controllers/profile"));
 const ordersCtrl = __importStar(require("./controllers/orders"));
 const programsCtrl = __importStar(require("./controllers/programs"));
 const chatCtrl = __importStar(require("./controllers/chat"));
-const rssCtrl = __importStar(require("./controllers/rss"));
 const eventRegCtrl = __importStar(require("./controllers/eventRegistrations"));
 const wlSystemCtrl = __importStar(require("./controllers/wlSystemSync"));
 const reviewsCtrl = __importStar(require("./controllers/reviews"));
@@ -81,12 +79,6 @@ router.get('/api/bundle-products/:id', bundleProductsCtrl.getBundleProduct);
 router.post('/api/bundle-products', auth_1.requireAdmin, bundleProductsCtrl.createBundleProduct);
 router.put('/api/bundle-products/:id', auth_1.requireAdmin, bundleProductsCtrl.updateBundleProduct);
 router.delete('/api/bundle-products/:id', auth_1.requireAdmin, bundleProductsCtrl.deleteBundleProduct);
-// Stories (public reads, admin-only writes)
-router.get('/api/stories', storiesCtrl.listStories);
-router.get('/api/stories/:slug', storiesCtrl.getStory);
-router.post('/api/stories', auth_1.requireAdmin, storiesCtrl.createStory);
-router.put('/api/stories/:id', auth_1.requireAdmin, storiesCtrl.updateStory);
-router.delete('/api/stories/:id', auth_1.requireAdmin, storiesCtrl.deleteStory);
 // Events (public reads, admin writes, authenticated users can register)
 router.get('/api/events', eventsCtrl.listEvents);
 router.get('/api/events/:slug', eventsCtrl.getEvent);
@@ -198,6 +190,7 @@ router.get('/api/reviews/check/:productId', reviewsCtrl.checkUserReview);
 // Orders (admin)
 router.get('/api/admin/orders', auth_1.requireAdmin, ordersCtrl.getAllOrders);
 router.put('/api/admin/orders/:id/status', auth_1.requireAdmin, ordersCtrl.updateOrderStatus);
+router.delete('/api/admin/orders/:id', auth_1.requireAdmin, ordersCtrl.deleteOrder);
 // Reviews (admin)
 router.get('/api/admin/reviews', auth_1.requireAdmin, reviewsCtrl.getAllReviews);
 router.delete('/api/admin/reviews/:reviewId', auth_1.requireAdmin, reviewsCtrl.adminDeleteReview);
@@ -211,21 +204,13 @@ router.put('/api/programs/progress', auth_1.requireAuth, programsCtrl.updateProg
 router.post('/api/programs/cancel', auth_1.requireAuth, programsCtrl.cancelEnrollment);
 // Chat (proxies to Python AI service)
 router.post('/api/chat', chatCtrl.handleChat);
-// RSS Feeds (admin manages feeds, public can see them)
-router.get('/api/rss-feeds', rssCtrl.listRSSFeeds);
-router.get('/api/rss-feeds/:id', rssCtrl.getRSSFeed);
-router.post('/api/rss-feeds', auth_1.requireAdmin, rssCtrl.createRSSFeed);
-router.put('/api/rss-feeds/:id', auth_1.requireAdmin, rssCtrl.updateRSSFeed);
-router.delete('/api/rss-feeds/:id', auth_1.requireAdmin, rssCtrl.deleteRSSFeed);
-router.post('/api/rss-feeds/refresh', auth_1.requireAdmin, rssCtrl.refreshAllFeeds);
-router.post('/api/rss-feeds/:id/refresh', auth_1.requireAdmin, rssCtrl.refreshSingleFeed);
-router.get('/api/rss-feeds/cron/status', auth_1.requireAdmin, rssCtrl.getCronStatus);
 // WL-System Integration (webhooks from WL-System - no auth required for incoming webhooks)
 router.post('/api/wl-system/sync/competition', wlSystemCtrl.syncCompetitionFromWLSystem);
 router.patch('/api/wl-system/sync/competition/:wlCompetitionId/status', wlSystemCtrl.updateCompetitionStatus);
 router.post('/api/wl-system/sync/results/live', wlSystemCtrl.receiveLiveResults);
 router.post('/api/wl-system/sync/results/final', wlSystemCtrl.receiveFinalResults);
 router.post('/api/wl-system/sync/live-state', wlSystemCtrl.updateLiveCompetitionState);
+router.post('/api/wl-system/sync/athlete-status', wlSystemCtrl.receiveAthleteStatusUpdate);
 router.post('/api/wl-system/sync/sessions', wlSystemCtrl.syncCompetitionSessions);
 // WL-System Integration (outgoing sync from website - admin only)
 router.post('/api/wl-system/sync/registrations', auth_1.requireAdmin, wlSystemCtrl.syncRegistrationsToWLSystem);
