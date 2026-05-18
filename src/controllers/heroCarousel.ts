@@ -65,7 +65,7 @@ export const createHeroSlide = async (req: Request, res: Response) => {
           folder: 'lifting-social/hero-carousel',
           resource_type: 'image',
           transformation: [
-            { width: 1600, height: 2000, crop: 'limit' },
+            { width: 1080, height: 1080, crop: 'limit' },
             { quality: 'auto' },
             { fetch_format: 'auto' },
           ],
