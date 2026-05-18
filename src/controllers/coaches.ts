@@ -54,6 +54,8 @@ export const createCoach = async (req: Request, res: Response) => {
       bio,
       specializations,
       certifications,
+      competitiveAchievements,
+      coachingAchievements,
       experience,
       availability,
       email,
@@ -63,9 +65,9 @@ export const createCoach = async (req: Request, res: Response) => {
       championsCount
     } = req.body;
 
-    // Validation
-    if (!name || !title || !bio || !email || !phone || !availability || experience === undefined) {
-      return res.status(400).json({ message: 'Missing required fields' });
+    // Validation — name, title and phone are required; email is optional.
+    if (!name || !title || !phone) {
+      return res.status(400).json({ message: 'Name, title and phone are required' });
     }
 
     const supabase = getSupabaseClient();
@@ -74,12 +76,14 @@ export const createCoach = async (req: Request, res: Response) => {
       .insert([{
         name,
         title,
-        bio,
+        bio: bio || '',
         specializations: specializations || [],
         certifications: certifications || [],
-        experience,
-        availability,
-        email,
+        competitive_achievements: competitiveAchievements || [],
+        coaching_achievements: coachingAchievements || [],
+        experience: experience ?? 0,
+        availability: availability || '',
+        email: email || '',
         phone,
         image: image || '',
         featured: featured || false,
@@ -109,6 +113,8 @@ export const updateCoach = async (req: Request, res: Response) => {
       bio,
       specializations,
       certifications,
+      competitiveAchievements,
+      coachingAchievements,
       experience,
       availability,
       email,
@@ -124,6 +130,8 @@ export const updateCoach = async (req: Request, res: Response) => {
     if (bio !== undefined) updateData.bio = bio;
     if (specializations !== undefined) updateData.specializations = specializations;
     if (certifications !== undefined) updateData.certifications = certifications;
+    if (competitiveAchievements !== undefined) updateData.competitive_achievements = competitiveAchievements;
+    if (coachingAchievements !== undefined) updateData.coaching_achievements = coachingAchievements;
     if (experience !== undefined) updateData.experience = experience;
     if (availability !== undefined) updateData.availability = availability;
     if (email !== undefined) updateData.email = email;
