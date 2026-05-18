@@ -70,31 +70,41 @@ export const createCoach = async (req: Request, res: Response) => {
       return res.status(400).json({ message: 'Name, title and phone are required' });
     }
 
+    const insertData: Record<string, any> = {
+      name,
+      title,
+      bio: bio || '',
+      specializations: specializations || [],
+      certifications: certifications || [],
+      experience: experience ?? 0,
+      availability: availability || '',
+      email: email || '',
+      phone,
+      image: image || '',
+      featured: featured || false,
+      champions_count: championsCount || 0
+    };
+
+    // Only include the new achievement columns if they have items, so that
+    // creating coaches still works on databases where the migration that adds
+    // these columns hasn't been run yet.
+    if (Array.isArray(competitiveAchievements) && competitiveAchievements.length > 0) {
+      insertData.competitive_achievements = competitiveAchievements;
+    }
+    if (Array.isArray(coachingAchievements) && coachingAchievements.length > 0) {
+      insertData.coaching_achievements = coachingAchievements;
+    }
+
     const supabase = getSupabaseClient();
     const { data: coach, error } = await supabase
       .from('coaches')
-      .insert([{
-        name,
-        title,
-        bio: bio || '',
-        specializations: specializations || [],
-        certifications: certifications || [],
-        competitive_achievements: competitiveAchievements || [],
-        coaching_achievements: coachingAchievements || [],
-        experience: experience ?? 0,
-        availability: availability || '',
-        email: email || '',
-        phone,
-        image: image || '',
-        featured: featured || false,
-        champions_count: championsCount || 0
-      }])
+      .insert([insertData])
       .select()
       .single();
 
     if (error) {
       console.error('Create coach error:', error);
-      return res.status(500).json({ message: 'Failed to create coach' });
+      return res.status(500).json({ message: error.message || 'Failed to create coach' });
     }
 
     res.status(201).json(coach);
