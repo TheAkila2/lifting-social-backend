@@ -23,16 +23,21 @@ export const listCoaches = async (req: Request, res: Response) => {
 export const getCoach = async (req: Request, res: Response) => {
   try {
     const supabase = getSupabaseClient();
+    const key = req.params.id;
+    // UUIDs are 36 chars with dashes — treat anything else as a slug.
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(key);
+    const column = isUuid ? 'id' : 'slug';
+
     const { data: coach, error } = await supabase
       .from('coaches')
       .select('*')
-      .eq('id', req.params.id)
+      .eq(column, key)
       .single();
-    
+
     if (error || !coach) {
       return res.status(404).json({ message: 'Coach not found' });
     }
-    
+
     res.json(coach);
   } catch (error) {
     console.error('Error fetching coach:', error);
