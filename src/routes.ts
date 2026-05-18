@@ -16,6 +16,7 @@ import * as eventRegCtrl from './controllers/eventRegistrations'
 import * as wlSystemCtrl from './controllers/wlSystemSync'
 import * as reviewsCtrl from './controllers/reviews'
 import * as galleryCtrl from './controllers/gallery'
+import * as heroCarouselCtrl from './controllers/heroCarousel'
 import { requireAuth, requireAdmin } from './middleware/auth'
 
 const router = Router()
@@ -220,5 +221,13 @@ router.post('/api/gallery', requireAdmin, galleryCtrl.createGalleryImage)
 router.put('/api/gallery/:id', requireAdmin, galleryCtrl.updateGalleryImage)
 router.delete('/api/gallery/:id', requireAdmin, galleryCtrl.deleteGalleryImage)
 router.post('/api/gallery/reorder', requireAdmin, galleryCtrl.reorderGalleryImages)
+
+// Hero Carousel (public read of active slides, admin-only writes)
+router.get('/api/hero-carousel', heroCarouselCtrl.listHeroSlides)
+router.post('/api/hero-carousel', requireAdmin, heroCarouselCtrl.heroUploadMiddleware, heroCarouselCtrl.createHeroSlide)
+router.patch('/api/hero-carousel/:id', requireAdmin, heroCarouselCtrl.updateHeroSlide)
+router.delete('/api/hero-carousel/:id', requireAdmin, heroCarouselCtrl.deleteHeroSlide)
+router.post('/api/hero-carousel/reorder', requireAdmin, heroCarouselCtrl.reorderHeroSlides)
+router.patch('/api/hero-carousel/:id/active', requireAdmin, heroCarouselCtrl.toggleHeroSlide)
 
 export default router

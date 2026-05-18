@@ -166,7 +166,7 @@ async function getOrder(req, res) {
         const { data: order, error } = await supabase
             .from('orders')
             .select('*')
-            .eq('id', req.params.id)
+            .or(`id.eq.${req.params.id},order_number.eq.${req.params.id}`)
             .eq('user_id', req.user.id)
             .single();
         if (error || !order) {

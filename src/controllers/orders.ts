@@ -193,7 +193,7 @@ export async function getOrder(req: AuthRequest, res: Response) {
     const { data: order, error } = await supabase
       .from('orders')
       .select('*')
-      .eq('id', req.params.id)
+      .or(`id.eq.${req.params.id},order_number.eq.${req.params.id}`)
       .eq('user_id', req.user.id)
       .single()
     

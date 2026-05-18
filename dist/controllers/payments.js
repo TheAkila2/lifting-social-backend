@@ -12,8 +12,23 @@ const sms_1 = require("../lib/sms");
 // Generate PayHere hash for payment request
 function generatePayHereHash(params) {
     const { merchant_id, order_id, amount, currency, merchant_secret } = params;
-    const hash_string = `${merchant_id}${order_id}${amount}${currency}${crypto_1.default.createHash('md5').update(merchant_secret).digest('hex').toUpperCase()}`;
-    return crypto_1.default.createHash('md5').update(hash_string).digest('hex').toUpperCase();
+    // First, hash the merchant secret
+    const merchant_secret_hash = crypto_1.default.createHash('md5').update(merchant_secret).digest('hex').toUpperCase();
+    // Concatenate values
+    const hash_string = `${merchant_id}${order_id}${amount}${currency}${merchant_secret_hash}`;
+    // Hash the concatenated string
+    const final_hash = crypto_1.default.createHash('md5').update(hash_string).digest('hex').toUpperCase();
+    console.log('[PayHere Hash Debug]', {
+        merchant_id,
+        order_id,
+        amount,
+        currency,
+        merchant_secret_length: merchant_secret.length,
+        merchant_secret_hash,
+        hash_string,
+        final_hash,
+    });
+    return final_hash;
 }
 // Create payment with PayHere
 async function createPayment(req, res) {
@@ -37,9 +52,54 @@ async function createPayment(req, res) {
         if (order.payment_status === 'completed') {
             return res.status(400).json({ message: 'Order already paid' });
         }
+        // Check if mock mode is enabled (for development/testing without valid PayHere credentials)
+        if (process.env.PAYHERE_MOCK_MODE === 'true') {
+            console.log('[Mock Mode] PayHere payment creation in mock mode');
+            try {
+                // Safely extract names from shipping address
+                const fullName = order.shipping_address?.fullName || 'Customer';
+                const namesParts = fullName.split(' ');
+                const firstName = namesParts[0] || 'Customer';
+                const lastName = namesParts.slice(1).join(' ') || '';
+                const orderId = order.order_number || order.id;
+                const orderIdStr = String(orderId).substring(0, 8);
+                const amount = order.total ? String(order.total).includes('.') ? order.total : order.total.toFixed(2) : '0.00';
+                const paymentData = {
+                    merchant_id: process.env.PAYHERE_MERCHANT_ID || 'MOCK_MERCHANT',
+                    return_url: `${process.env.FRONTEND_URL}/payment-callback`,
+                    cancel_url: `${process.env.FRONTEND_URL}/checkout`,
+                    notify_url: `${process.env.API_URL}/api/payments/webhook`,
+                    order_id: orderId,
+                    items: `Order #${orderIdStr}`,
+                    currency: 'LKR',
+                    amount: amount,
+                    first_name: firstName,
+                    last_name: lastName,
+                    email: order.email || 'customer@example.com',
+                    phone: order.shipping_address?.phone || '',
+                    address: order.shipping_address?.address || '',
+                    city: order.shipping_address?.city || '',
+                    country: 'Sri Lanka',
+                    hash: 'mock_hash_for_testing',
+                };
+                console.log('[Mock Mode] Payment data created successfully', paymentData);
+                return res.json({
+                    success: true,
+                    paymentData,
+                    paymentUrl: `${process.env.FRONTEND_URL}/mock-payment`,
+                    isMockMode: true,
+                });
+            }
+            catch (mockError) {
+                console.error('[Mock Mode] Error creating mock payment data:', mockError);
+                return res.status(500).json({ message: 'Failed to create mock payment data', error: String(mockError) });
+            }
+        }
         // PayHere credentials from environment
         const merchant_id = process.env.PAYHERE_MERCHANT_ID || '';
-        const merchant_secret = process.env.PAYHERE_MERCHANT_SECRET || '';
+        const merchant_secret_encoded = process.env.PAYHERE_MERCHANT_SECRET || '';
+        // Decode the merchant secret from base64 (it's stored encoded for security)
+        const merchant_secret = Buffer.from(merchant_secret_encoded, 'base64').toString('utf-8');
         if (!merchant_id || !merchant_secret) {
             console.error('PayHere credentials not configured');
             return res.status(500).json({ message: 'Payment gateway not configured' });
@@ -47,7 +107,7 @@ async function createPayment(req, res) {
         // Generate hash
         const amount = order.total.toFixed(2);
         const currency = 'LKR';
-        const order_id = order.id;
+        const order_id = order.order_number || order.id;
         const hash = generatePayHereHash({
             merchant_id,
             order_id,
@@ -80,6 +140,12 @@ async function createPayment(req, res) {
             country: 'Sri Lanka',
             hash,
         };
+        console.log('[PayHere Payment Data]', {
+            paymentData,
+            paymentUrl: process.env.PAYHERE_SANDBOX === 'true'
+                ? 'https://sandbox.payhere.lk/pay/checkout'
+                : 'https://www.payhere.lk/pay/checkout',
+        });
         res.json({
             success: true,
             paymentData,
@@ -99,7 +165,8 @@ async function paymentWebhook(req, res) {
         console.log('PayHere webhook received:', req.body);
         const { merchant_id, order_id, payhere_amount, payhere_currency, status_code, md5sig, payment_id, method, } = req.body;
         // Validate webhook signature
-        const merchant_secret = process.env.PAYHERE_MERCHANT_SECRET || '';
+        const merchant_secret_encoded = process.env.PAYHERE_MERCHANT_SECRET || '';
+        const merchant_secret = Buffer.from(merchant_secret_encoded, 'base64').toString('utf-8');
         const local_md5sig = crypto_1.default
             .createHash('md5')
             .update(`${merchant_id}${order_id}${payhere_amount}${payhere_currency}${status_code}${crypto_1.default.createHash('md5').update(merchant_secret).digest('hex').toUpperCase()}`)
@@ -107,9 +174,20 @@ async function paymentWebhook(req, res) {
             .toUpperCase();
         if (local_md5sig !== md5sig) {
             console.error('Invalid PayHere webhook signature');
+            console.error('Expected sig:', local_md5sig);
+            console.error('Received sig:', md5sig);
             return res.status(400).send('Invalid signature');
         }
         const supabase = (0, db_1.getSupabaseClient)();
+        const { data: matchedOrder, error: matchedOrderError } = await supabase
+            .from('orders')
+            .select('*')
+            .or(`id.eq.${order_id},order_number.eq.${order_id}`)
+            .single();
+        if (matchedOrderError || !matchedOrder) {
+            console.error('Order not found for payment webhook:', order_id);
+            return res.status(404).send('Order not found');
+        }
         // Update order based on status_code
         // 2 = Success, 0 = Pending, -1 = Canceled, -2 = Failed, -3 = Chargedback
         let payment_status;
@@ -148,20 +226,16 @@ async function paymentWebhook(req, res) {
             payment_method: method || 'card',
             updated_at: new Date().toISOString(),
         })
-            .eq('id', order_id);
+            .eq('id', matchedOrder.id);
         if (error) {
             console.error('Failed to update order:', error);
             return res.status(500).send('Failed to update order');
         }
         console.log(`Order ${order_id} updated: payment=${payment_status}, order=${order_status}`);
         // Send notifications on successful payment
-        if (status_code === 2) {
+        if (status_code === '2') {
             try {
-                const { data: order } = await supabase
-                    .from('orders')
-                    .select('*, user_id')
-                    .eq('id', order_id)
-                    .single();
+                const order = matchedOrder;
                 if (order) {
                     const { data: user } = await supabase
                         .from('website_users')
@@ -221,13 +295,9 @@ async function paymentWebhook(req, res) {
             }
         }
         // Send cancellation SMS if payment failed
-        if (status_code === -1 || status_code === -2 || status_code === -3) {
+        if (status_code === '-1' || status_code === '-2' || status_code === '-3') {
             try {
-                const { data: order } = await supabase
-                    .from('orders')
-                    .select('*, user_id')
-                    .eq('id', order_id)
-                    .single();
+                const order = matchedOrder;
                 if (order) {
                     const { data: user } = await supabase
                         .from('website_users')

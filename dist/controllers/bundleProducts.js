@@ -25,7 +25,7 @@ async function listBundleProducts(req, res) {
     try {
         const supabase = (0, db_1.getSupabaseClient)();
         const { data: products, error } = await supabase
-            .from('bundle_products')
+            .from('bundle_offers')
             .select('*')
             .order('display_order', { ascending: true });
         if (error)
@@ -42,7 +42,7 @@ async function getBundleProduct(req, res) {
         const { id } = req.params;
         const supabase = (0, db_1.getSupabaseClient)();
         const { data: product, error } = await supabase
-            .from('bundle_products')
+            .from('bundle_offers')
             .select('*')
             .eq('id', id)
             .single();
@@ -64,7 +64,7 @@ async function createBundleProduct(req, res) {
         const supabase = (0, db_1.getSupabaseClient)();
         // Check if slug already exists
         const { data: existing } = await supabase
-            .from('bundle_products')
+            .from('bundle_offers')
             .select('id')
             .eq('slug', slug)
             .single();
@@ -72,7 +72,7 @@ async function createBundleProduct(req, res) {
             return res.status(400).json({ message: 'Product with this slug already exists' });
         }
         const { data: product, error } = await supabase
-            .from('bundle_products')
+            .from('bundle_offers')
             .insert([{
                 name,
                 slug,
@@ -133,7 +133,7 @@ async function updateBundleProduct(req, res) {
         });
         const supabase = (0, db_1.getSupabaseClient)();
         const { data: product, error } = await supabase
-            .from('bundle_products')
+            .from('bundle_offers')
             .update(dbUpdates)
             .eq('id', id)
             .select()
@@ -154,7 +154,7 @@ async function deleteBundleProduct(req, res) {
         console.log('Attempting to delete bundle product with ID:', id);
         const supabase = (0, db_1.getSupabaseClient)();
         const { data: product, error } = await supabase
-            .from('bundle_products')
+            .from('bundle_offers')
             .delete()
             .eq('id', id)
             .select()
@@ -181,7 +181,7 @@ async function searchBundleProducts(req, res) {
         const supabase = (0, db_1.getSupabaseClient)();
         // Search in name, description, and category
         const { data: products, error } = await supabase
-            .from('bundle_products')
+            .from('bundle_offers')
             .select('*')
             .or(`name.ilike.%${searchTerm}%,description.ilike.%${searchTerm}%,category.ilike.%${searchTerm}%`)
             .limit(20);

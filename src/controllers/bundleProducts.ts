@@ -22,7 +22,7 @@ export async function listBundleProducts(req: Request, res: Response) {
   try {
     const supabase = getSupabaseClient()
     const { data: products, error } = await supabase
-      .from('bundle_products')
+      .from('bundle_offers')
       .select('*')
       .order('display_order', { ascending: true })
     
@@ -39,7 +39,7 @@ export async function getBundleProduct(req: Request, res: Response) {
     const { id } = req.params
     const supabase = getSupabaseClient()
     const { data: product, error } = await supabase
-      .from('bundle_products')
+      .from('bundle_offers')
       .select('*')
       .eq('id', id)
       .single()
@@ -68,7 +68,7 @@ export async function createBundleProduct(req: Request, res: Response) {
     
     // Check if slug already exists
     const { data: existing } = await supabase
-      .from('bundle_products')
+      .from('bundle_offers')
       .select('id')
       .eq('slug', slug)
       .single()
@@ -78,7 +78,7 @@ export async function createBundleProduct(req: Request, res: Response) {
     }
 
     const { data: product, error } = await supabase
-      .from('bundle_products')
+      .from('bundle_offers')
       .insert([{
         name,
         slug,
@@ -139,7 +139,7 @@ export async function updateBundleProduct(req: Request, res: Response) {
 
     const supabase = getSupabaseClient()
     const { data: product, error } = await supabase
-      .from('bundle_products')
+      .from('bundle_offers')
       .update(dbUpdates)
       .eq('id', id)
       .select()
@@ -163,7 +163,7 @@ export async function deleteBundleProduct(req: Request, res: Response) {
     
     const supabase = getSupabaseClient()
     const { data: product, error } = await supabase
-      .from('bundle_products')
+      .from('bundle_offers')
       .delete()
       .eq('id', id)
       .select()
@@ -195,7 +195,7 @@ export async function searchBundleProducts(req: Request, res: Response) {
     
     // Search in name, description, and category
     const { data: products, error } = await supabase
-      .from('bundle_products')
+      .from('bundle_offers')
       .select('*')
       .or(`name.ilike.%${searchTerm}%,description.ilike.%${searchTerm}%,category.ilike.%${searchTerm}%`)
       .limit(20)
