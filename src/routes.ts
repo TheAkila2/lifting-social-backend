@@ -17,7 +17,7 @@ import * as wlSystemCtrl from './controllers/wlSystemSync'
 import * as reviewsCtrl from './controllers/reviews'
 import * as galleryCtrl from './controllers/gallery'
 import * as heroCarouselCtrl from './controllers/heroCarousel'
-import { requireAuth, requireAdmin } from './middleware/auth'
+import { requireAuth, requireAdmin, requireSyncKey } from './middleware/auth'
 
 const router = Router()
 
@@ -197,14 +197,14 @@ router.post('/api/programs/cancel', requireAuth, programsCtrl.cancelEnrollment)
 // Chat (proxies to Python AI service)
 router.post('/api/chat', chatCtrl.handleChat)
 
-// WL-System Integration (webhooks from WL-System - no auth required for incoming webhooks)
-router.post('/api/wl-system/sync/competition', wlSystemCtrl.syncCompetitionFromWLSystem)
-router.patch('/api/wl-system/sync/competition/:wlCompetitionId/status', wlSystemCtrl.updateCompetitionStatus)
-router.post('/api/wl-system/sync/results/live', wlSystemCtrl.receiveLiveResults)
-router.post('/api/wl-system/sync/results/final', wlSystemCtrl.receiveFinalResults)
-router.post('/api/wl-system/sync/live-state', wlSystemCtrl.updateLiveCompetitionState)
-router.post('/api/wl-system/sync/athlete-status', wlSystemCtrl.receiveAthleteStatusUpdate)
-router.post('/api/wl-system/sync/sessions', wlSystemCtrl.syncCompetitionSessions)
+// WL-System Integration (inbound webhooks from WL-System - authenticated via shared SYNC_API_KEY)
+router.post('/api/wl-system/sync/competition', requireSyncKey, wlSystemCtrl.syncCompetitionFromWLSystem)
+router.patch('/api/wl-system/sync/competition/:wlCompetitionId/status', requireSyncKey, wlSystemCtrl.updateCompetitionStatus)
+router.post('/api/wl-system/sync/results/live', requireSyncKey, wlSystemCtrl.receiveLiveResults)
+router.post('/api/wl-system/sync/results/final', requireSyncKey, wlSystemCtrl.receiveFinalResults)
+router.post('/api/wl-system/sync/live-state', requireSyncKey, wlSystemCtrl.updateLiveCompetitionState)
+router.post('/api/wl-system/sync/athlete-status', requireSyncKey, wlSystemCtrl.receiveAthleteStatusUpdate)
+router.post('/api/wl-system/sync/sessions', requireSyncKey, wlSystemCtrl.syncCompetitionSessions)
 
 // WL-System Integration (outgoing sync from website - admin only)
 router.post('/api/wl-system/sync/registrations', requireAdmin, wlSystemCtrl.syncRegistrationsToWLSystem)

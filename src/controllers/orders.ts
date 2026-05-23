@@ -313,11 +313,24 @@ export async function reorder(req: AuthRequest, res: Response) {
 
     const shippingFee = calculatedShipping
     const total = subtotal + shippingFee
-    
+    const orderNumber = `LS${Date.now()}${Math.random().toString(36).substring(2, 8).toUpperCase()}`
+
+    // Reserve stock before creating the order so we never oversell.
+    const reserved: { productId: string; quantity: number }[] = []
+    for (const item of items) {
+      const result = await reserveStock(supabase, item.productId, item.quantity)
+      if (result === 'insufficient') {
+        for (const r of reserved) await releaseStock(supabase, r.productId, r.quantity)
+        return res.status(409).json({ message: 'Insufficient stock for one or more items.' })
+      }
+      if (result === 'reserved') reserved.push({ productId: item.productId, quantity: item.quantity })
+    }
+
     const { data: newOrder, error: createError } = await supabase
       .from('orders')
       .insert([{
         user_id: req.user.id,
+        order_number: orderNumber,
         items,
         subtotal,
         shipping_fee: shippingFee,
@@ -325,12 +338,15 @@ export async function reorder(req: AuthRequest, res: Response) {
         shipping_address: user.shipping_address || oldOrder.shipping_address,
         billing_address: user.billing_address || oldOrder.billing_address,
         payment_method: oldOrder.payment_method,
+        order_status: 'pending',
+        payment_status: 'pending',
         notes: `Reorder of ${oldOrder.order_number}`,
       }])
       .select()
       .single()
-    
+
     if (createError) {
+      for (const r of reserved) await releaseStock(supabase, r.productId, r.quantity)
       console.error('Reorder error:', createError)
       return res.status(500).json({ message: 'Failed to reorder' })
     }

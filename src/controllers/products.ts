@@ -281,12 +281,13 @@ export async function fixProductsStock(req: Request, res: Response) {
       })
     }
     
-    // Update all products to be in stock
+    // Only re-flag out-of-stock products as in stock. Do NOT overwrite the
+    // `inventory` counts — those are the source of truth for oversell protection.
     const { error: updateError } = await supabase
       .from('products')
-      .update({ in_stock: true, inventory: 100 })
-      .gte('id', '00000000-0000-0000-0000-000000000000') // Update all
-    
+      .update({ in_stock: true })
+      .eq('in_stock', false)
+
     if (updateError) throw updateError
     
     console.log(`✅ Updated ${outOfStock} products to in stock`)

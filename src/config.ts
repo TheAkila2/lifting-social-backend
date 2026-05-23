@@ -13,3 +13,6 @@ export const CLOUDINARY_API_KEY = process.env.CLOUDINARY_API_KEY || ''
 export const CLOUDINARY_API_SECRET = process.env.CLOUDINARY_API_SECRET || ''
 export const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || ''
 export const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || ''
+// Shared secret for authenticating inbound WL-System sync webhooks.
+// Must match SYNC_API_KEY configured on the WL-System backend.
+export const SYNC_API_KEY = process.env.SYNC_API_KEY || ''
