@@ -241,6 +241,14 @@ export async function paymentWebhook(req: Request, res: Response) {
       return res.status(404).send('Order not found')
     }
 
+    // Idempotency: PayHere may retry the webhook (network/timeout). If this
+    // order's payment is already completed, acknowledge and stop so we don't
+    // re-send confirmation SMS/emails or re-notify the admin.
+    if (matchedOrder.payment_status === 'completed') {
+      console.log(`Order ${order_id} already completed; ignoring duplicate webhook`)
+      return res.status(200).send('OK')
+    }
+
     // Update order based on status_code
     // 2 = Success, 0 = Pending, -1 = Canceled, -2 = Failed, -3 = Chargedback
     let payment_status: string

@@ -2,19 +2,69 @@ import { Response } from 'express'
 import { AuthRequest } from '../middleware/auth'
 import { getSupabaseClient } from '../utils/db'
 import { sendEmail, getOrderConfirmationEmail, getOrderStatusUpdateEmail } from '../services/email'
-import { sendAdminOrderNotificationSMS, sendDeliveryUpdateSMS, sendOrderCancelledSMS } from '../lib/sms'
+import { sendDeliveryUpdateSMS, sendOrderCancelledSMS } from '../lib/sms'
+
+type ReserveResult = 'reserved' | 'untracked' | 'insufficient'
+
+// Atomically reserve `qty` units using optimistic concurrency: the UPDATE only
+// applies if `inventory` is unchanged since we read it, so two concurrent
+// orders can't both decrement the same units (prevents overselling). Products
+// with a null inventory are treated as untracked and fall back to in_stock.
+async function reserveStock(supabase: any, productId: string, qty: number): Promise<ReserveResult> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const { data: product } = await supabase
+      .from('products')
+      .select('inventory, in_stock')
+      .eq('id', productId)
+      .single()
+
+    if (!product || product.in_stock === false) return 'insufficient'
+    if (product.inventory === null || product.inventory === undefined) return 'untracked'
+    if (product.inventory < qty) return 'insufficient'
+
+    const newInventory = product.inventory - qty
+    const { data: updated } = await supabase
+      .from('products')
+      .update({ inventory: newInventory, in_stock: newInventory > 0 })
+      .eq('id', productId)
+      .eq('inventory', product.inventory) // optimistic lock: only if unchanged
+      .select('id')
+
+    if (updated && updated.length > 0) return 'reserved'
+    // Lost the race against a concurrent order; re-read and retry.
+  }
+  return 'insufficient'
+}
+
+// Best-effort restore of reserved units (used when a later step fails).
+async function releaseStock(supabase: any, productId: string, qty: number): Promise<void> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const { data: product } = await supabase
+      .from('products')
+      .select('inventory')
+      .eq('id', productId)
+      .single()
+    if (!product || product.inventory === null || product.inventory === undefined) return
+    const { data: updated } = await supabase
+      .from('products')
+      .update({ inventory: product.inventory + qty, in_stock: true })
+      .eq('id', productId)
+      .eq('inventory', product.inventory)
+      .select('id')
+    if (updated && updated.length > 0) return
+  }
+}
 
 // Create new order
 export async function createOrder(req: AuthRequest, res: Response) {
   try {
-    const { 
-      items, 
-      shippingAddress, 
-      billingAddress, 
+    const {
+      items,
+      shippingAddress,
+      billingAddress,
       paymentMethod,
       shippingMethod,
-      shippingCost,
-      notes 
+      notes
     } = req.body
     
     if (!items || items.length === 0) {
@@ -29,6 +79,10 @@ export async function createOrder(req: AuthRequest, res: Response) {
     const orderItems = []
     
     for (const item of items) {
+      if (!item.productId || !Number.isInteger(item.quantity) || item.quantity <= 0) {
+        return res.status(400).json({ message: 'Invalid order item' })
+      }
+
       const { data: product, error } = await supabase
         .from('products')
         .select('*')
@@ -62,15 +116,26 @@ export async function createOrder(req: AuthRequest, res: Response) {
       })
     }
     
-    // Use calculated shipping, or provided shipping cost if sent (for backward compatibility)
-    // If shippingCost is explicitly 0, respect that
-    const shippingFee = shippingCost !== undefined ? shippingCost : calculatedShipping
-    
+    // Shipping is always computed server-side from product data; never trust a
+    // client-supplied amount (would allow shipping/total tampering).
+    const shippingFee = calculatedShipping
+
     const total = subtotal + shippingFee
-    
+
     // Generate unique order number (LS + timestamp + random)
     const orderNumber = `LS${Date.now()}${Math.random().toString(36).substring(2, 8).toUpperCase()}`
-    
+
+    // Reserve stock before creating the order so we never oversell.
+    const reserved: { productId: string; quantity: number }[] = []
+    for (const item of items) {
+      const result = await reserveStock(supabase, item.productId, item.quantity)
+      if (result === 'insufficient') {
+        for (const r of reserved) await releaseStock(supabase, r.productId, r.quantity)
+        return res.status(409).json({ message: 'Insufficient stock for one or more items. Please review your cart.' })
+      }
+      if (result === 'reserved') reserved.push({ productId: item.productId, quantity: item.quantity })
+    }
+
     // Create order
     const { data: order, error } = await supabase
       .from('orders')
@@ -92,10 +157,12 @@ export async function createOrder(req: AuthRequest, res: Response) {
       .single()
     
     if (error) {
+      // Roll back the stock we reserved for this failed order.
+      for (const r of reserved) await releaseStock(supabase, r.productId, r.quantity)
       console.error('Create order error:', error)
       return res.status(500).json({ message: 'Failed to create order' })
     }
-    
+
     // Send order confirmation email
     try {
       const { data: user } = await supabase
@@ -128,36 +195,10 @@ export async function createOrder(req: AuthRequest, res: Response) {
       // Don't fail the order if email fails
     }
 
-    // Send an immediate admin alert for the new order.
-    // This keeps the admin notified as soon as the order is placed, before payment is completed.
-    try {
-      const { data: user } = await supabase
-        .from('website_users')
-        .select('name, phone')
-        .eq('id', req.user.id)
-        .single()
+    // NOTE: the admin SMS is sent only once payment is confirmed (in the
+    // PayHere webhook), so admins aren't alerted for unpaid/abandoned orders.
 
-      const customerName = user?.name || shippingAddress.fullName || 'Customer'
-      const customerPhone = shippingAddress.phone || user?.phone || 'N/A'
-
-      const adminSmsResult = await sendAdminOrderNotificationSMS(
-        order.order_number,
-        customerName,
-        customerPhone,
-        total
-      )
-
-      if (adminSmsResult.success) {
-        console.log(`✅ Admin order SMS sent for ${order.order_number}`)
-      } else {
-        console.warn(`⚠️ Admin order SMS failed: ${adminSmsResult.message}`)
-      }
-    } catch (smsError) {
-      console.error('Failed to send admin order SMS:', smsError)
-      // Don't fail the order if the admin SMS fails
-    }
-    
-    res.status(201).json({ 
+    res.status(201).json({
       message: 'Order created successfully', 
       order 
     })
