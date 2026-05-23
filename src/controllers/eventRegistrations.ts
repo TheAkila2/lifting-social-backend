@@ -146,19 +146,31 @@ export async function registerForEvent(req: Request, res: Response) {
       return res.status(400).json({ message: 'Registration deadline has passed' })
     }
     
-    // Check if already registered (for team registrations only)
-    if (isTeamRegistration) {
+    // Prevent duplicate registrations by the same user for this competition.
+    {
       const { data: existing } = await supabase
         .from('event_registrations')
         .select('id')
         .eq('user_id', userId)
         .eq('competition_id', compId)
-        .eq('is_team_registration', true)
-        .single()
-      
-      if (existing) {
-        return res.status(400).json({ message: 'You already have a team registered for this competition' })
+        .eq('is_team_registration', !!isTeamRegistration)
+        .limit(1)
+
+      if (existing && existing.length > 0) {
+        return res.status(400).json({
+          message: isTeamRegistration
+            ? 'You already have a team registered for this competition'
+            : 'You are already registered for this competition'
+        })
       }
+    }
+
+    // Enforce capacity if a limit is configured.
+    if (
+      competition.max_participants &&
+      (competition.current_participants || 0) >= competition.max_participants
+    ) {
+      return res.status(409).json({ message: 'This competition is full' })
     }
     
     // Validate team registration fields
