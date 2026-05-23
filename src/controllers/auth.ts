@@ -1,7 +1,10 @@
 import { Request, Response } from 'express'
 import bcrypt from 'bcryptjs'
+import axios from 'axios'
+import jwt from 'jsonwebtoken'
 import { getSupabaseClient } from '../utils/db'
 import { signToken } from '../utils/jwt'
+import { GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET } from '../config'
 
 export async function signup(req: Request, res: Response) {
   try {
@@ -56,7 +59,50 @@ export async function signup(req: Request, res: Response) {
 
 export async function googleCallback(req: Request, res: Response) {
   try {
-    const { id, email, name, avatar, googleId } = req.body
+    let { id, email, name, avatar, googleId } = req.body
+    const { code, redirectUri } = req.body
+
+    // Direct Google OAuth: exchange the authorization code for tokens, then
+    // read the user's identity from the id_token. The code comes from our own
+    // /auth/callback page; Supabase is not involved in this flow.
+    if (code) {
+      if (!GOOGLE_CLIENT_ID || !GOOGLE_CLIENT_SECRET) {
+        console.error('Google OAuth not configured (missing GOOGLE_CLIENT_ID/SECRET)')
+        return res.status(500).json({ message: 'Google login not configured' })
+      }
+      try {
+        const tokenResp = await axios.post(
+          'https://oauth2.googleapis.com/token',
+          new URLSearchParams({
+            code,
+            client_id: GOOGLE_CLIENT_ID,
+            client_secret: GOOGLE_CLIENT_SECRET,
+            redirect_uri: redirectUri,
+            grant_type: 'authorization_code',
+          }).toString(),
+          { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }
+        )
+
+        const idToken = tokenResp.data?.id_token
+        // The id_token is trusted: it was returned directly by Google's token
+        // endpoint over TLS, authenticated with our client secret, so signature
+        // verification is not required (per Google's docs).
+        const payload: any = idToken ? jwt.decode(idToken) : null
+        if (!payload?.email) {
+          return res.status(401).json({ message: 'Google authentication failed' })
+        }
+
+        email = payload.email
+        name = payload.name || email.split('@')[0]
+        avatar = payload.picture
+        googleId = payload.sub
+        id = undefined // no external uid to align in the direct flow
+      } catch (err: any) {
+        console.error('Google token exchange failed:', err?.response?.data || err.message)
+        return res.status(401).json({ message: 'Google authentication failed' })
+      }
+    }
+
     if (!email) return res.status(400).json({ message: 'Missing email' })
 
     const supabase = getSupabaseClient()
