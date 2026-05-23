@@ -56,7 +56,7 @@ export async function signup(req: Request, res: Response) {
 
 export async function googleCallback(req: Request, res: Response) {
   try {
-    const { email, name, avatar, googleId } = req.body
+    const { id, email, name, avatar, googleId } = req.body
     if (!email) return res.status(400).json({ message: 'Missing email' })
 
     const supabase = getSupabaseClient()
@@ -78,6 +78,7 @@ export async function googleCallback(req: Request, res: Response) {
       let insertResult = await supabase
         .from('website_users')
         .insert([{
+          ...(id ? { id } : {}),
           name: name || email.split('@')[0],
           email,
           avatar,
@@ -97,6 +98,7 @@ export async function googleCallback(req: Request, res: Response) {
         insertResult = await supabase
           .from('website_users')
           .insert([{
+            ...(id ? { id } : {}),
             name: name || email.split('@')[0],
             email,
             avatar,
@@ -105,13 +107,14 @@ export async function googleCallback(req: Request, res: Response) {
           }])
           .select()
           .single()
-        
+
         // If still failing, try without password field
         if (insertResult.error && insertResult.error.code === 'PGRST204') {
           console.log('Password column issue, trying without it...')
           insertResult = await supabase
             .from('website_users')
             .insert([{
+              ...(id ? { id } : {}),
               name: name || email.split('@')[0],
               email,
               avatar,
@@ -122,12 +125,26 @@ export async function googleCallback(req: Request, res: Response) {
         }
       }
 
-      if (insertResult.error) {
+      if (insertResult.error && insertResult.error.code === '23505') {
+        // Race: a concurrent request already created this user (unique
+        // violation on email/id) — just re-fetch the existing row.
+        console.log('User already exists (concurrent create), re-fetching:', email)
+        const { data: raced } = await supabase
+          .from('website_users')
+          .select('*')
+          .eq('email', email)
+          .single()
+        if (!raced) {
+          console.error('Google signup error:', insertResult.error)
+          return res.status(500).json({ message: 'Failed to create user' })
+        }
+        user = raced
+      } else if (insertResult.error) {
         console.error('Google signup error:', insertResult.error)
         return res.status(500).json({ message: 'Failed to create user' })
+      } else {
+        user = insertResult.data
       }
-
-      user = insertResult.data
     } else {
       // User exists - try to update with Google ID if OAuth columns exist
       console.log('Existing user found:', email)
