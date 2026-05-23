@@ -1,8 +1,14 @@
 import { Response } from 'express'
+import crypto from 'crypto'
 import { AuthRequest } from '../middleware/auth'
 import { getSupabaseClient } from '../utils/db'
 import { sendEmail, getOrderConfirmationEmail, getOrderStatusUpdateEmail } from '../services/email'
 import { sendDeliveryUpdateSMS, sendOrderCancelledSMS } from '../lib/sms'
+
+// Unguessable order number: timestamp (base36) + 8 hex chars of CSPRNG entropy.
+function generateOrderNumber(): string {
+  return `LS${Date.now().toString(36).toUpperCase()}${crypto.randomBytes(4).toString('hex').toUpperCase()}`
+}
 
 type ReserveResult = 'reserved' | 'untracked' | 'insufficient'
 
@@ -70,7 +76,12 @@ export async function createOrder(req: AuthRequest, res: Response) {
     if (!items || items.length === 0) {
       return res.status(400).json({ message: 'Order must contain at least one item' })
     }
-    
+
+    const sa = shippingAddress || {}
+    if (!sa.fullName?.trim() || !sa.address?.trim() || !sa.city?.trim() || !sa.phone?.trim()) {
+      return res.status(400).json({ message: 'A complete shipping address (name, address, city, phone) is required' })
+    }
+
     const supabase = getSupabaseClient()
     
     // Calculate totals
@@ -122,8 +133,7 @@ export async function createOrder(req: AuthRequest, res: Response) {
 
     const total = subtotal + shippingFee
 
-    // Generate unique order number (LS + timestamp + random)
-    const orderNumber = `LS${Date.now()}${Math.random().toString(36).substring(2, 8).toUpperCase()}`
+    const orderNumber = generateOrderNumber()
 
     // Reserve stock before creating the order so we never oversell.
     const reserved: { productId: string; quantity: number }[] = []
@@ -313,7 +323,7 @@ export async function reorder(req: AuthRequest, res: Response) {
 
     const shippingFee = calculatedShipping
     const total = subtotal + shippingFee
-    const orderNumber = `LS${Date.now()}${Math.random().toString(36).substring(2, 8).toUpperCase()}`
+    const orderNumber = generateOrderNumber()
 
     // Reserve stock before creating the order so we never oversell.
     const reserved: { productId: string; quantity: number }[] = []
@@ -428,20 +438,24 @@ export async function cancelOrder(req: AuthRequest, res: Response) {
 export async function getAllOrders(req: AuthRequest, res: Response) {
   try {
     const { status, paymentStatus } = req.query
+    // Cap how many rows we load; supports ?limit= & ?offset= for older orders.
+    const limit = Math.min(Math.max(Number(req.query.limit) || 200, 1), 500)
+    const offset = Math.max(Number(req.query.offset) || 0, 0)
     const supabase = getSupabaseClient()
-    
+
     let query = supabase
       .from('orders')
       .select('*')
       .order('created_at', { ascending: false })
-    
+      .range(offset, offset + limit - 1)
+
     if (status) query = query.eq('order_status', status)
     if (paymentStatus) query = query.eq('payment_status', paymentStatus)
-    
+
     const { data: orders, error } = await query
-    
+
     if (error) throw error
-    
+
     res.json(orders || [])
   } catch (err) {
     console.error('Error fetching all orders:', err)

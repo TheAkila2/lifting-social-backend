@@ -196,7 +196,7 @@ export async function createPayment(req: AuthRequest, res: Response) {
 // PayHere webhook handler
 export async function paymentWebhook(req: Request, res: Response) {
   try {
-    console.log('PayHere webhook received:', req.body)
+    console.log('PayHere webhook received for order:', req.body?.order_id, 'status:', req.body?.status_code)
 
     const {
       merchant_id,
@@ -222,9 +222,7 @@ export async function paymentWebhook(req: Request, res: Response) {
       .toUpperCase()
 
     if (local_md5sig !== md5sig) {
-      console.error('Invalid PayHere webhook signature')
-      console.error('Expected sig:', local_md5sig)
-      console.error('Received sig:', md5sig)
+      console.error('Invalid PayHere webhook signature for order:', order_id)
       return res.status(400).send('Invalid signature')
     }
 

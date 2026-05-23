@@ -7,6 +7,10 @@ dotenv.config({ path: path.resolve(__dirname, '../.env') })
 export const SUPABASE_URL = process.env.SUPABASE_URL || ''
 export const SUPABASE_KEY = process.env.SUPABASE_KEY || ''
 export const JWT_SECRET = process.env.JWT_SECRET || 'change_me'
+// Fail fast in production rather than signing tokens with a known default secret.
+if (process.env.NODE_ENV === 'production' && (!process.env.JWT_SECRET || JWT_SECRET === 'change_me')) {
+  throw new Error('JWT_SECRET must be set to a strong value in production')
+}
 export const PORT = process.env.PORT ? Number(process.env.PORT) : 5000
 export const CLOUDINARY_CLOUD_NAME = process.env.CLOUDINARY_CLOUD_NAME || ''
 export const CLOUDINARY_API_KEY = process.env.CLOUDINARY_API_KEY || ''

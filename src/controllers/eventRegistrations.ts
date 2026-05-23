@@ -72,8 +72,6 @@ export async function getRegistration(req: Request, res: Response) {
 export async function registerForEvent(req: Request, res: Response) {
   try {
     console.log('📝 Registration request received')
-    console.log('User ID:', (req as any).user.id)
-    console.log('Request body:', JSON.stringify(req.body, null, 2))
     
     const userId = (req as any).user.id
     const { 
@@ -1361,9 +1359,7 @@ export async function updateRegistration(req: Request, res: Response) {
     const supabase = getSupabaseClient()
     
     console.log('📝 Update registration request:', id)
-    console.log('User ID:', userId)
-    console.log('Update data:', req.body)
-    
+
     // Check if registration exists and belongs to user
     const { data: registration, error: fetchError } = await supabase
       .from('event_registrations')

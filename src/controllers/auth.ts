@@ -224,9 +224,6 @@ export async function googleCallback(req: Request, res: Response) {
       role: user.role 
     })
 
-    console.log('✅ Generated JWT token for:', email)
-    console.log('Token preview:', token.substring(0, 50) + '...')
-
     return res.json({
       success: true,
       data: {

@@ -18,13 +18,18 @@ import * as reviewsCtrl from './controllers/reviews'
 import * as galleryCtrl from './controllers/gallery'
 import * as heroCarouselCtrl from './controllers/heroCarousel'
 import { requireAuth, requireAdmin, requireSyncKey } from './middleware/auth'
+import { rateLimit } from './middleware/rateLimit'
 
 const router = Router()
 
+// Throttle auth + payment endpoints to limit brute-force / abuse.
+const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 30, message: 'Too many attempts, please try again later.' })
+const paymentLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 30, key: (req) => (req as any).user?.id || req.ip || 'unknown' })
+
 // Auth
-router.post('/api/auth/signup', authCtrl.signup)
-router.post('/api/auth/login', authCtrl.login)
-router.post('/api/auth/google/callback', authCtrl.googleCallback)
+router.post('/api/auth/signup', authLimiter, authCtrl.signup)
+router.post('/api/auth/login', authLimiter, authCtrl.login)
+router.post('/api/auth/google/callback', authLimiter, authCtrl.googleCallback)
 
 // Products (public reads, admin-only writes)
 router.get('/api/products', productsCtrl.listProducts)
@@ -150,7 +155,7 @@ router.get('/api/admin/stats/shop', requireAdmin, statsCtrl.getShopStats)
 router.post('/api/uploads', requireAuth, uploadsCtrl.uploadMiddleware, uploadsCtrl.uploadHandler)
 
 // Payments (authenticated users can create, webhook is public)
-router.post('/api/payments/create', requireAuth, paymentsCtrl.createPayment)
+router.post('/api/payments/create', requireAuth, paymentLimiter, paymentsCtrl.createPayment)
 router.post('/api/payments/webhook', paymentsCtrl.paymentWebhook)
 
 // Profile (authenticated users only)

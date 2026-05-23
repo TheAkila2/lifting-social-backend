@@ -21,8 +21,32 @@ async function main() {
 
   const app = express()
   const httpServer = createServer(app)
-  
-  app.use(cors())
+
+  // Behind Railway/Vercel proxies, trust the first proxy so req.ip reflects the
+  // real client (needed for rate limiting).
+  app.set('trust proxy', 1)
+
+  // Restrict CORS to known browser origins. Requests with no Origin header
+  // (server-to-server, curl, the WL-System sync) are allowed through.
+  const allowedOrigins = (
+    process.env.CORS_ORIGINS ||
+    [process.env.FRONTEND_URL, 'http://localhost:3001', 'https://www.theliftingsocial.com', 'https://theliftingsocial.com']
+      .filter(Boolean)
+      .join(',')
+  )
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+
+  app.use(
+    cors({
+      origin: (origin, cb) => {
+        if (!origin || allowedOrigins.includes(origin)) return cb(null, true)
+        return cb(new Error('Not allowed by CORS'))
+      },
+      credentials: true,
+    })
+  )
   app.use(express.json())
 
   // Request logging middleware
@@ -36,7 +60,8 @@ async function main() {
   // Global error handler
   app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
     console.error('🚨 Unhandled error:', err)
-    res.status(500).json({ error: 'Internal server error', details: err.message })
+    const isProd = process.env.NODE_ENV === 'production'
+    res.status(500).json({ error: 'Internal server error', ...(isProd ? {} : { details: err.message }) })
   })
 
   // Initialize WebSocket server for live competition updates
