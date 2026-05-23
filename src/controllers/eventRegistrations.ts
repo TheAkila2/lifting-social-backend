@@ -673,55 +673,15 @@ export async function submitFinalEntry(req: Request, res: Response) {
 }
 
 // Pay entry fee
-export async function payEntryFee(req: Request, res: Response) {
-  try {
-    const userId = (req as any).user.id
-    const { id } = req.params
-    const { paymentId, paymentAmount } = req.body
-    
-    const supabase = getSupabaseClient()
-    
-    // Get registration
-    const { data: registration, error: regError } = await supabase
-      .from('event_registrations')
-      .select('*, competition:competitions(id, name, entry_fee)')
-      .eq('id', id)
-      .eq('user_id', userId)
-      .single()
-    
-    if (regError || !registration) {
-      return res.status(404).json({ message: 'Registration not found' })
-    }
-    
-    // Validate status
-    if (!['final_approved', 'payment_pending'].includes(registration.status)) {
-      return res.status(400).json({ message: 'Final entry must be approved before payment' })
-    }
-    
-    // Update payment status
-    const { data: updated, error: updateError } = await supabase
-      .from('event_registrations')
-      .update({
-        status: 'confirmed',
-        payment_status: 'paid',
-        payment_id: paymentId,
-        payment_amount: paymentAmount || registration.competition.entry_fee,
-        payment_date: new Date().toISOString(),
-        confirmed_at: new Date().toISOString()
-      })
-      .eq('id', id)
-      .select()
-      .single()
-    
-    if (updateError) {
-      return res.status(500).json({ message: 'Failed to process payment' })
-    }
-    
-    return res.json(updated)
-  } catch (err) {
-    console.error('Error processing payment:', err)
-    return res.status(500).json({ message: 'Server error' })
-  }
+// DISABLED — this previously marked a registration as paid using values sent in
+// the request body (`paymentId`/`paymentAmount`), with no payment gateway, hash,
+// or webhook verification. That let any logged-in user self-confirm a free,
+// confirmed entry. It is locked until a real payment method (PayHere online, or
+// admin-confirmed offline) is wired up. Do NOT re-enable client self-confirm.
+export async function payEntryFee(_req: Request, res: Response) {
+  return res.status(503).json({
+    message: 'Online entry-fee payment is currently unavailable. Please contact the organizer.'
+  })
 }
 
 // ===== ADMIN FUNCTIONS =====
