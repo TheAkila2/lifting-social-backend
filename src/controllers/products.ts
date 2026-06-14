@@ -21,11 +21,15 @@ function toCamelCase(obj: any): any {
 export async function listProducts(req: Request, res: Response) {
   try {
     const supabase = getSupabaseClient()
-    const { data: products, error } = await supabase
-      .from('products')
-      .select('*')
-      .limit(50)
-    
+    const includeHidden = req.query.includeHidden === 'true'
+
+    let query = supabase.from('products').select('*').limit(50)
+    if (!includeHidden) {
+      query = query.neq('visible', false)
+    }
+
+    const { data: products, error } = await query
+
     if (error) throw error
     return res.json(toCamelCase(products || []))
   } catch (err) {
@@ -54,7 +58,7 @@ export async function getProduct(req: Request, res: Response) {
 
 export async function createProduct(req: Request, res: Response) {
   try {
-    const { name, slug, price, comparePrice, image, images, description, category, subcategory, inventory, inStock, featured, sizes, colors, material, care, servings, features, shippingType, shippingAmount } = req.body
+    const { name, slug, price, comparePrice, image, images, description, category, subcategory, inventory, inStock, featured, visible, sizes, colors, material, care, servings, features, shippingType, shippingAmount } = req.body
     
     if (!name || !slug || !price) {
       return res.status(400).json({ message: 'Name, slug, and price are required' })
@@ -88,6 +92,7 @@ export async function createProduct(req: Request, res: Response) {
         inventory: inventory || 0,
         in_stock: inStock !== undefined ? inStock : true,
         featured: featured || false,
+        visible: visible !== undefined ? visible : true,
         sizes,
         colors,
         material,
@@ -187,10 +192,11 @@ export async function searchProducts(req: Request, res: Response) {
     const searchTerm = q.toLowerCase().trim()
     const supabase = getSupabaseClient()
     
-    // Search in name, description, and category
+    // Search in name, description, and category — hide products flagged as not visible
     const { data: products, error } = await supabase
       .from('products')
       .select('*')
+      .neq('visible', false)
       .or(`name.ilike.%${searchTerm}%,description.ilike.%${searchTerm}%,category.ilike.%${searchTerm}%`)
       .limit(20)
     
@@ -235,6 +241,7 @@ export async function getRelatedProducts(req: Request, res: Response) {
       .eq('category', currentProduct.category)
       .neq('id', productId)
       .eq('in_stock', true)
+      .neq('visible', false)
       .limit(limit * 2) // Get more than needed for randomization
     
     if (relatedError) {
