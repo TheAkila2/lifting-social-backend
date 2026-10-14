@@ -1479,10 +1479,13 @@ export const getLiveEventsFeed = async (_req: Request, res: Response) => {
   const supabase = getSupabaseClient();
 
   try {
+    // Intentionally not filtered by is_published — that flag only controls
+    // whether a competition shows on the public Events listing page; a
+    // currently-live competition should still surface here (Live hub /
+    // homepage "Live Right Now") and on its own scoreboard regardless.
     const { data: competitions, error } = await supabase
       .from('competitions')
       .select('*')
-      .eq('is_published', true)
       .order('date', { ascending: true });
 
     if (error) throw error;
