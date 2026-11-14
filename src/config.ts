@@ -20,3 +20,9 @@ export const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || ''
 // Shared secret for authenticating inbound WL-System sync webhooks.
 // Must match SYNC_API_KEY configured on the WL-System backend.
 export const SYNC_API_KEY = process.env.SYNC_API_KEY || ''
+
+// Payments.lk payment gateway (https://payments.lk)
+export const PAYMENTS_LK_SECRET_KEY = process.env.PAYMENTS_LK_SECRET_KEY || ''
+// Signing secret for the /api/payments/webhook endpoint, from the dashboard
+// under Developers > Webhooks once that URL is registered there.
+export const PAYMENTS_LK_WEBHOOK_SECRET = process.env.PAYMENTS_LK_WEBHOOK_SECRET || ''

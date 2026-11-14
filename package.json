@@ -12,6 +12,7 @@
     "verify:scoreboard": "ts-node src/scripts/verifyScoreboardParity.ts"
   },
   "dependencies": {
+    "@payments-lk/node": "^0.4.1",
     "@supabase/supabase-js": "^2.93.1",
     "@types/nodemailer": "^7.0.9",
     "axios": "^1.6.7",

@@ -674,7 +674,7 @@ export async function submitFinalEntry(req: Request, res: Response) {
 // DISABLED — this previously marked a registration as paid using values sent in
 // the request body (`paymentId`/`paymentAmount`), with no payment gateway, hash,
 // or webhook verification. That let any logged-in user self-confirm a free,
-// confirmed entry. It is locked until a real payment method (PayHere online, or
+// confirmed entry. It is locked until a real payment method (Payments.lk online, or
 // admin-confirmed offline) is wired up. Do NOT re-enable client self-confirm.
 export async function payEntryFee(_req: Request, res: Response) {
   return res.status(503).json({

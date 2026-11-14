@@ -154,9 +154,10 @@ router.get('/api/admin/stats/shop', requireAdmin, statsCtrl.getShopStats)
 // Uploads (authenticated users can upload images)
 router.post('/api/uploads', requireAuth, uploadsCtrl.uploadMiddleware, uploadsCtrl.uploadHandler)
 
-// Payments (authenticated users can create, webhook is public)
-router.post('/api/payments/create', requireAuth, paymentLimiter, paymentsCtrl.createPayment)
-router.post('/api/payments/webhook', paymentsCtrl.paymentWebhook)
+// Payments (authenticated users can create; the webhook is mounted directly
+// on the app in index.ts, ahead of express.json(), so it gets the raw body
+// its signature verification needs)
+router.post('/api/payments/create', requireAuth, paymentLimiter, paymentsCtrl.createCheckout)
 
 // Profile (authenticated users only)
 router.get('/api/profile', requireAuth, profileCtrl.getProfile)
