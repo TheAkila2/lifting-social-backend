@@ -1105,6 +1105,42 @@ export const getLiveScoreboard = async (req: Request, res: Response) => {
       }
     }
 
+    // Athletes added directly in WL-System's Technical Panel have no
+    // event_registrations row at all (registration_id is null) — they were
+    // never invisible by design, just unreachable via the registration-based
+    // lookup above. Pull them in directly by session_id instead, since
+    // WL-System always sets that field itself (no weight-class guessing
+    // needed). Dedup against the registration-based set by athlete id.
+    const sessionIds = sessions.map((s: any) => s.id);
+    let directSessionAthletes: any[] = [];
+    if (sessionIds.length > 0) {
+      const athleteSelectWithDq = 'id, name, weight_category, lot_number, start_number, session_id, registration_id, team_id, opening_snatch, opening_clean_jerk, weigh_in_completed_at, weighed_in, body_weight, body_weight_kg, is_dq';
+      const athleteSelectBase = 'id, name, weight_category, lot_number, start_number, session_id, registration_id, team_id, opening_snatch, opening_clean_jerk, weigh_in_completed_at, weighed_in, body_weight, body_weight_kg';
+
+      const { data: directRowsWithDq, error: directRowsWithDqError } = await supabase
+        .from('athletes')
+        .select(athleteSelectWithDq)
+        .in('session_id', sessionIds);
+
+      if (directRowsWithDqError) {
+        const { data: directRowsBase } = await supabase
+          .from('athletes')
+          .select(athleteSelectBase)
+          .in('session_id', sessionIds);
+        directSessionAthletes = directRowsBase || [];
+      } else {
+        directSessionAthletes = directRowsWithDq || [];
+      }
+    }
+
+    const seenAthleteIds = new Set(realAthletes.map((a: any) => a.id));
+    for (const athlete of directSessionAthletes) {
+      if (!seenAthleteIds.has(athlete.id)) {
+        realAthletes.push(athlete);
+        seenAthleteIds.add(athlete.id);
+      }
+    }
+
     const regById = new Map(registrations.map((r: any) => [r.id, r]));
 
     let sourceRows: any[] = [];
@@ -1443,10 +1479,13 @@ export const getLiveEventsFeed = async (_req: Request, res: Response) => {
   const supabase = getSupabaseClient();
 
   try {
+    // Intentionally not filtered by is_published — that flag only controls
+    // whether a competition shows on the public Events listing page; a
+    // currently-live competition should still surface here (Live hub /
+    // homepage "Live Right Now") and on its own scoreboard regardless.
     const { data: competitions, error } = await supabase
       .from('competitions')
       .select('*')
-      .eq('is_published', true)
       .order('date', { ascending: true });
 
     if (error) throw error;
