@@ -4,9 +4,10 @@ import { createServer } from 'http'
 import routes from './routes'
 import { PORT } from './config'
 import { testConnection } from './utils/db'
-import { startRSSCronJob } from './services/cron'
+import { startRSSCronJob, startFacebookSyncCronJob } from './services/cron'
 import { initializeWebSocket } from './services/websocket'
 import { paymentWebhook } from './controllers/payments'
+import { handleWebhook as facebookWebhook } from './controllers/facebook'
 
 async function main() {
   try {
@@ -51,6 +52,9 @@ async function main() {
   // Payments.lk webhook: must receive the exact raw bytes to verify its
   // signature, so it's mounted ahead of the global JSON body parser below.
   app.post('/api/payments/webhook', express.raw({ type: 'application/json' }), paymentWebhook)
+  // Facebook webhook: Meta signs the exact raw bytes with X-Hub-Signature-256,
+  // so this must also be mounted ahead of the global JSON body parser.
+  app.post('/api/facebook/webhook', express.raw({ type: 'application/json' }), facebookWebhook)
 
   app.use(express.json())
 
@@ -84,6 +88,15 @@ async function main() {
       startRSSCronJob(schedule)
     } else {
       console.log('RSS cron job disabled (set ENABLE_RSS_CRON to enable)')
+    }
+
+    // Start Facebook Page sync cron job if enabled (backup to the webhook path)
+    const fbCronEnabled = process.env.ENABLE_FB_SYNC_CRON !== 'false'
+    if (fbCronEnabled) {
+      const fbSchedule = process.env.FB_SYNC_CRON_SCHEDULE || '*/30 * * * *'
+      startFacebookSyncCronJob(fbSchedule)
+    } else {
+      console.log('Facebook sync cron job disabled (set ENABLE_FB_SYNC_CRON to enable)')
     }
   })
 }

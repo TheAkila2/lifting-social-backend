@@ -17,6 +17,7 @@ import * as wlSystemCtrl from './controllers/wlSystemSync'
 import * as reviewsCtrl from './controllers/reviews'
 import * as galleryCtrl from './controllers/gallery'
 import * as heroCarouselCtrl from './controllers/heroCarousel'
+import * as facebookCtrl from './controllers/facebook'
 import { requireAuth, requireAdmin, requireSyncKey } from './middleware/auth'
 import { rateLimit } from './middleware/rateLimit'
 
@@ -235,5 +236,21 @@ router.patch('/api/hero-carousel/:id', requireAdmin, heroCarouselCtrl.updateHero
 router.delete('/api/hero-carousel/:id', requireAdmin, heroCarouselCtrl.deleteHeroSlide)
 router.post('/api/hero-carousel/reorder', requireAdmin, heroCarouselCtrl.reorderHeroSlides)
 router.patch('/api/hero-carousel/:id/active', requireAdmin, heroCarouselCtrl.toggleHeroSlide)
+
+// Facebook webhook verification (the POST handler is mounted directly in
+// index.ts ahead of express.json(), since it needs the raw request body).
+router.get('/api/facebook/webhook', facebookCtrl.verifyWebhook)
+
+// Facebook Integration admin (connection status, manual sync, article queue)
+router.get('/api/admin/facebook/status', requireAdmin, facebookCtrl.getStatus)
+router.post('/api/admin/facebook/sync-now', requireAdmin, facebookCtrl.triggerSync)
+router.get('/api/admin/facebook/articles', requireAdmin, facebookCtrl.listAdminArticles)
+router.patch('/api/admin/facebook/articles/:id', requireAdmin, facebookCtrl.updateAdminArticle)
+router.delete('/api/admin/facebook/articles/:id', requireAdmin, facebookCtrl.deleteAdminArticle)
+
+// Articles (public reads of published Facebook-sourced stories)
+router.get('/api/articles', facebookCtrl.listPublicArticles)
+router.get('/api/articles/:slug', facebookCtrl.getPublicArticleBySlug)
+router.get('/api/articles/:slug/related', facebookCtrl.getRelatedArticles)
 
 export default router

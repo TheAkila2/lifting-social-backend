@@ -26,3 +26,15 @@ export const PAYMENTS_LK_SECRET_KEY = process.env.PAYMENTS_LK_SECRET_KEY || ''
 // Signing secret for the /api/payments/webhook endpoint, from the dashboard
 // under Developers > Webhooks once that URL is registered there.
 export const PAYMENTS_LK_WEBHOOK_SECRET = process.env.PAYMENTS_LK_WEBHOOK_SECRET || ''
+
+// Meta Graph API / Facebook Page sync. All optional until the admin finishes
+// Meta Developer App setup; sync/webhook code must degrade gracefully (clear
+// "not configured" status) rather than throw when these are empty.
+export const META_APP_ID = process.env.META_APP_ID || ''
+export const META_APP_SECRET = process.env.META_APP_SECRET || ''
+export const FACEBOOK_PAGE_ID = process.env.FACEBOOK_PAGE_ID || ''
+export const FACEBOOK_PAGE_ACCESS_TOKEN = process.env.FACEBOOK_PAGE_ACCESS_TOKEN || ''
+export const META_GRAPH_API_VERSION = process.env.META_GRAPH_API_VERSION || 'v21.0'
+// Arbitrary string the admin picks and enters into Meta's webhook subscription
+// dialog; the GET verification handshake checks it matches before confirming.
+export const FACEBOOK_WEBHOOK_VERIFY_TOKEN = process.env.FACEBOOK_WEBHOOK_VERIFY_TOKEN || ''
