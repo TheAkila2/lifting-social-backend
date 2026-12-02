@@ -117,7 +117,10 @@ export async function getPagePosts(
   let after: string | undefined
 
   while (posts.length < maxPosts) {
-    const response = await graphGet<GraphFeedResponse>(`/${pageId}/feed`, {
+    // /posts returns only the Page's own posts (not third-party posts on its
+    // wall, which /feed would include) - also what Standard Access actually
+    // permits without further App Review, confirmed during setup.
+    const response = await graphGet<GraphFeedResponse>(`/${pageId}/posts`, {
       fields: 'id,message,created_time,permalink_url,attachments{type,url,media,subattachments}',
       limit: '25',
       access_token: accessToken,

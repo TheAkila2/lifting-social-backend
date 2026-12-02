@@ -197,6 +197,7 @@ export async function listPublicArticles(req: Request, res: Response) {
       .from('stories')
       .select('id, title, slug, excerpt, cover_image, image, category, published_at, featured, source_platform', { count: 'exact' })
       .eq('publication_status', 'published')
+      .eq('source_platform', 'facebook')
       .order('published_at', { ascending: false })
       .range(from, to)
 
@@ -222,6 +223,7 @@ export async function getPublicArticleBySlug(req: Request, res: Response) {
       .select('*')
       .eq('slug', slug)
       .eq('publication_status', 'published')
+      .eq('source_platform', 'facebook')
       .single()
 
     if (error || !data) {
@@ -250,6 +252,7 @@ export async function getRelatedArticles(req: Request, res: Response) {
       .from('stories')
       .select('id, title, slug, excerpt, cover_image, image, category, published_at')
       .eq('publication_status', 'published')
+      .eq('source_platform', 'facebook')
       .neq('slug', slug)
       .order('published_at', { ascending: false })
       .limit(limit)
