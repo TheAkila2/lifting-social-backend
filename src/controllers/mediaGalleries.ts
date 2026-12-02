@@ -28,7 +28,7 @@ export const listPublicGalleries = async (_req: Request, res: Response) => {
   try {
     const { data: galleries, error } = await supabase
       .from('media_galleries')
-      .select('id, title, link, order_number')
+      .select('id, title, link, cover_image_url, order_number')
       .eq('is_active', true)
       .order('order_number', { ascending: true })
 
@@ -83,7 +83,7 @@ export const listAdminGalleries = async (_req: Request, res: Response) => {
 
 export const createGallery = async (req: Request, res: Response) => {
   try {
-    const { title, link, is_active, captions } = req.body
+    const { title, link, is_active, cover_image_url, captions } = req.body
 
     if (!title || !link) {
       return res.status(400).json({ error: 'Title and link are required' })
@@ -103,6 +103,7 @@ export const createGallery = async (req: Request, res: Response) => {
         title,
         link,
         is_active: is_active ?? true,
+        cover_image_url: cover_image_url || null,
         order_number: nextOrderNumber,
       })
       .select()
@@ -122,13 +123,14 @@ export const createGallery = async (req: Request, res: Response) => {
 export const updateGallery = async (req: Request, res: Response) => {
   try {
     const { id } = req.params
-    const { title, link, is_active, order_number, captions } = req.body
+    const { title, link, is_active, order_number, cover_image_url, captions } = req.body
 
     const updateData: any = {}
     if (title !== undefined) updateData.title = title
     if (link !== undefined) updateData.link = link
     if (is_active !== undefined) updateData.is_active = is_active
     if (order_number !== undefined) updateData.order_number = order_number
+    if (cover_image_url !== undefined) updateData.cover_image_url = cover_image_url
 
     const { data, error } = await supabase
       .from('media_galleries')
