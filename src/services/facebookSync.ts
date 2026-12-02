@@ -139,6 +139,14 @@ export async function syncFacebookPosts(mode: PublishingMode = 'manual'): Promis
         continue
       }
 
+      // Only sync image posts - skip videos and text-only posts entirely.
+      const hasVideo = post.media.some((m) => m.type?.includes('video'))
+      const hasImage = post.media.some((m) => m.imageUrl)
+      if (hasVideo || !hasImage) {
+        result.skipped++
+        continue
+      }
+
       try {
         const row = await mapPostToStoryRow(post, mode)
         const { error } = await supabase.from('stories').insert(row)
