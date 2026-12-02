@@ -16,6 +16,7 @@ import * as eventRegCtrl from './controllers/eventRegistrations'
 import * as wlSystemCtrl from './controllers/wlSystemSync'
 import * as reviewsCtrl from './controllers/reviews'
 import * as galleryCtrl from './controllers/gallery'
+import * as mediaGalleriesCtrl from './controllers/mediaGalleries'
 import * as heroCarouselCtrl from './controllers/heroCarousel'
 import * as facebookCtrl from './controllers/facebook'
 import { requireAuth, requireAdmin, requireSyncKey } from './middleware/auth'
@@ -228,6 +229,14 @@ router.post('/api/gallery', requireAdmin, galleryCtrl.createGalleryImage)
 router.put('/api/gallery/:id', requireAdmin, galleryCtrl.updateGalleryImage)
 router.delete('/api/gallery/:id', requireAdmin, galleryCtrl.deleteGalleryImage)
 router.post('/api/gallery/reorder', requireAdmin, galleryCtrl.reorderGalleryImages)
+
+// Media section galleries (nav tabs -> external link + multiple captions)
+router.get('/api/media-galleries', mediaGalleriesCtrl.listPublicGalleries)
+router.get('/api/admin/media-galleries', requireAdmin, mediaGalleriesCtrl.listAdminGalleries)
+router.post('/api/admin/media-galleries', requireAdmin, mediaGalleriesCtrl.createGallery)
+router.put('/api/admin/media-galleries/:id', requireAdmin, mediaGalleriesCtrl.updateGallery)
+router.delete('/api/admin/media-galleries/:id', requireAdmin, mediaGalleriesCtrl.deleteGallery)
+router.post('/api/admin/media-galleries/reorder', requireAdmin, mediaGalleriesCtrl.reorderGalleries)
 
 // Hero Carousel (public read of active slides, admin-only writes)
 router.get('/api/hero-carousel', heroCarouselCtrl.listHeroSlides)
