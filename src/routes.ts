@@ -17,6 +17,7 @@ import * as wlSystemCtrl from './controllers/wlSystemSync'
 import * as reviewsCtrl from './controllers/reviews'
 import * as galleryCtrl from './controllers/gallery'
 import * as mediaGalleriesCtrl from './controllers/mediaGalleries'
+import * as mediaPageSettingsCtrl from './controllers/mediaPageSettings'
 import * as heroCarouselCtrl from './controllers/heroCarousel'
 import * as facebookCtrl from './controllers/facebook'
 import { requireAuth, requireAdmin, requireSyncKey } from './middleware/auth'
@@ -237,6 +238,10 @@ router.post('/api/admin/media-galleries', requireAdmin, mediaGalleriesCtrl.creat
 router.put('/api/admin/media-galleries/:id', requireAdmin, mediaGalleriesCtrl.updateGallery)
 router.delete('/api/admin/media-galleries/:id', requireAdmin, mediaGalleriesCtrl.deleteGallery)
 router.post('/api/admin/media-galleries/reorder', requireAdmin, mediaGalleriesCtrl.reorderGalleries)
+
+// Media page card cover photos (singleton settings row)
+router.get('/api/media-page-settings', mediaPageSettingsCtrl.getMediaPageSettings)
+router.put('/api/admin/media-page-settings', requireAdmin, mediaPageSettingsCtrl.updateMediaPageSettings)
 
 // Hero Carousel (public read of active slides, admin-only writes)
 router.get('/api/hero-carousel', heroCarouselCtrl.listHeroSlides)
