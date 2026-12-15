@@ -1,0 +1,277 @@
+import { Request, Response } from 'express'
+import axios from 'axios'
+import jwt from 'jsonwebtoken'
+import { getSupabaseClient } from '../utils/db'
+import { signToken, verifyToken } from '../utils/jwt'
+import { signLicensePayload, generateActivationCode, LicensePayload } from '../utils/license'
+import { LIFTSYNC_GOOGLE_CLIENT_ID } from '../config'
+import { AuthRequest } from '../middleware/auth'
+
+// --- Desktop app: Google sign-in (step 1) ---------------------------------
+//
+// Uses PKCE (code_verifier, no client secret) since LiftSync's Google OAuth
+// client is registered as a "Desktop app" type, which per Google's own docs
+// can't keep a secret confidential - PKCE is the correct flow for this
+// client type, not the client_secret flow the web login uses.
+export async function googleAuth(req: Request, res: Response) {
+  try {
+    const { code, codeVerifier, redirectUri } = req.body
+    if (!code || !codeVerifier || !redirectUri) {
+      return res.status(400).json({ message: 'Missing code, codeVerifier, or redirectUri' })
+    }
+    if (!LIFTSYNC_GOOGLE_CLIENT_ID) {
+      console.error('LiftSync Google OAuth not configured (missing LIFTSYNC_GOOGLE_CLIENT_ID)')
+      return res.status(500).json({ message: 'Google login not configured' })
+    }
+
+    let payload: any
+    try {
+      const tokenResp = await axios.post(
+        'https://oauth2.googleapis.com/token',
+        new URLSearchParams({
+          code,
+          client_id: LIFTSYNC_GOOGLE_CLIENT_ID,
+          code_verifier: codeVerifier,
+          redirect_uri: redirectUri,
+          grant_type: 'authorization_code',
+        }).toString(),
+        { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }
+      )
+      // Trusted without re-verifying the signature: this id_token came
+      // directly from Google's token endpoint over TLS in exchange for a
+      // one-time code + PKCE verifier only this app instance generated -
+      // same reasoning the existing web Google login already relies on.
+      const idToken = tokenResp.data?.id_token
+      payload = idToken ? jwt.decode(idToken) : null
+    } catch (err: any) {
+      console.error('LiftSync Google token exchange failed:', err?.response?.data || err.message)
+      return res.status(401).json({ message: 'Google authentication failed' })
+    }
+
+    if (!payload?.email || !payload?.sub) {
+      return res.status(401).json({ message: 'Google authentication failed' })
+    }
+
+    const googleId = payload.sub
+    const email = payload.email
+    const name = payload.name || email.split('@')[0]
+    const avatar = payload.picture || null
+
+    const supabase = getSupabaseClient()
+    const { data: existing } = await supabase
+      .from('liftsync_app_users')
+      .select('*')
+      .eq('google_id', googleId)
+      .single()
+
+    if (!existing) {
+      const { error } = await supabase
+        .from('liftsync_app_users')
+        .insert([{ google_id: googleId, email, name, avatar }])
+      if (error) {
+        console.error('Failed to create liftsync app user:', error)
+        return res.status(500).json({ message: 'Failed to create account' })
+      }
+    } else {
+      await supabase
+        .from('liftsync_app_users')
+        .update({ email, name, avatar })
+        .eq('id', existing.id)
+    }
+
+    // Short-lived "pending" token: proves this Google account was just
+    // verified, not yet a license. Exchanged for a license in /activate.
+    const pendingToken = signToken({ type: 'liftsync_pending', googleId, email, name, avatar }, '10m')
+    res.json({ pendingToken, email, name, avatar })
+  } catch (err) {
+    console.error(err)
+    res.status(500).json({ message: 'Server error' })
+  }
+}
+
+// --- Desktop app: activation code (step 2) --------------------------------
+export async function activate(req: Request, res: Response) {
+  try {
+    const { pendingToken, code } = req.body
+    if (!pendingToken || !code) {
+      return res.status(400).json({ message: 'Missing pendingToken or code' })
+    }
+
+    const pending = verifyToken(pendingToken)
+    if (!pending || pending.type !== 'liftsync_pending') {
+      return res.status(401).json({ message: 'Your Google sign-in has expired. Please sign in again.' })
+    }
+
+    const supabase = getSupabaseClient()
+    const normalizedCode = String(code).trim().toUpperCase()
+
+    const { data: appUser } = await supabase
+      .from('liftsync_app_users')
+      .select('*')
+      .eq('google_id', pending.googleId)
+      .single()
+    if (!appUser) return res.status(401).json({ message: 'Account not found. Please sign in again.' })
+
+    const { data: activationCode } = await supabase
+      .from('liftsync_activation_codes')
+      .select('*')
+      .eq('code', normalizedCode)
+      .single()
+
+    if (!activationCode) return res.status(404).json({ message: 'Invalid activation code' })
+    if (activationCode.status !== 'active') return res.status(403).json({ message: 'This code has been revoked' })
+    if (new Date(activationCode.expires_at) <= new Date()) {
+      return res.status(403).json({ message: 'This code has expired' })
+    }
+    if (activationCode.assigned_app_user_id && activationCode.assigned_app_user_id !== appUser.id) {
+      return res.status(409).json({ message: 'This code is already in use by another account' })
+    }
+
+    if (!activationCode.assigned_app_user_id) {
+      await supabase
+        .from('liftsync_activation_codes')
+        .update({ assigned_app_user_id: appUser.id })
+        .eq('id', activationCode.id)
+    }
+    await supabase
+      .from('liftsync_app_users')
+      .update({ last_seen_at: new Date().toISOString() })
+      .eq('id', appUser.id)
+
+    const payload: LicensePayload = {
+      email: appUser.email,
+      name: appUser.name,
+      googleId: appUser.google_id,
+      expiresAt: activationCode.expires_at,
+      status: 'active',
+      issuedAt: new Date().toISOString(),
+    }
+    res.json(signLicensePayload(payload))
+  } catch (err) {
+    console.error(err)
+    res.status(500).json({ message: 'Server error' })
+  }
+}
+
+// --- Desktop app: opportunistic re-verification ---------------------------
+export async function verifyLicense(req: Request, res: Response) {
+  try {
+    const { email, googleId } = req.body
+    if (!email || !googleId) return res.status(400).json({ message: 'Missing email or googleId' })
+
+    const supabase = getSupabaseClient()
+    const { data: appUser } = await supabase
+      .from('liftsync_app_users')
+      .select('*')
+      .eq('google_id', googleId)
+      .single()
+    if (!appUser) return res.status(404).json({ message: 'Account not found' })
+
+    const { data: activationCode } = await supabase
+      .from('liftsync_activation_codes')
+      .select('*')
+      .eq('assigned_app_user_id', appUser.id)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .single()
+    if (!activationCode) return res.status(404).json({ message: 'No license found for this account' })
+
+    await supabase
+      .from('liftsync_app_users')
+      .update({ last_seen_at: new Date().toISOString() })
+      .eq('id', appUser.id)
+
+    const payload: LicensePayload = {
+      email: appUser.email,
+      name: appUser.name,
+      googleId: appUser.google_id,
+      expiresAt: activationCode.expires_at,
+      status: activationCode.status === 'revoked' ? 'revoked' : 'active',
+      issuedAt: new Date().toISOString(),
+    }
+    res.json(signLicensePayload(payload))
+  } catch (err) {
+    console.error(err)
+    res.status(500).json({ message: 'Server error' })
+  }
+}
+
+// --- Admin: activation codes -----------------------------------------------
+export async function adminListCodes(req: AuthRequest, res: Response) {
+  try {
+    const supabase = getSupabaseClient()
+    const { data, error } = await supabase
+      .from('liftsync_activation_codes')
+      .select('*, liftsync_app_users(email, name)')
+      .order('created_at', { ascending: false })
+    if (error) throw error
+    res.json(data || [])
+  } catch (err) {
+    console.error(err)
+    res.status(500).json({ message: 'Server error' })
+  }
+}
+
+export async function adminCreateCodes(req: AuthRequest, res: Response) {
+  try {
+    const { expiresAt, note, count } = req.body
+    if (!expiresAt) return res.status(400).json({ message: 'Missing expiresAt' })
+
+    const quantity = Math.min(Math.max(Number(count) || 1, 1), 100)
+    const rows = Array.from({ length: quantity }, () => ({
+      code: generateActivationCode(),
+      expires_at: expiresAt,
+      note: note || null,
+      created_by: req.user.id,
+    }))
+
+    const supabase = getSupabaseClient()
+    const { data, error } = await supabase.from('liftsync_activation_codes').insert(rows).select()
+    if (error) throw error
+    res.status(201).json(data)
+  } catch (err) {
+    console.error(err)
+    res.status(500).json({ message: 'Server error' })
+  }
+}
+
+export async function adminUpdateCode(req: AuthRequest, res: Response) {
+  try {
+    const { id } = req.params
+    const { expiresAt, status, note } = req.body
+
+    const update: Record<string, any> = {}
+    if (expiresAt) update.expires_at = expiresAt
+    if (status && ['active', 'revoked'].includes(status)) update.status = status
+    if (note !== undefined) update.note = note
+
+    const supabase = getSupabaseClient()
+    const { data, error } = await supabase
+      .from('liftsync_activation_codes')
+      .update(update)
+      .eq('id', id)
+      .select()
+      .single()
+    if (error) throw error
+    res.json(data)
+  } catch (err) {
+    console.error(err)
+    res.status(500).json({ message: 'Server error' })
+  }
+}
+
+// --- Admin: app users -------------------------------------------------------
+export async function adminListUsers(req: AuthRequest, res: Response) {
+  try {
+    const supabase = getSupabaseClient()
+    const { data, error } = await supabase
+      .from('liftsync_app_users')
+      .select('*, liftsync_activation_codes(code, status, expires_at)')
+      .order('created_at', { ascending: false })
+    if (error) throw error
+    res.json(data || [])
+  } catch (err) {
+    console.error(err)
+    res.status(500).json({ message: 'Server error' })
+  }
+}

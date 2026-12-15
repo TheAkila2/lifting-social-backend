@@ -20,6 +20,7 @@ import * as mediaGalleriesCtrl from './controllers/mediaGalleries'
 import * as mediaPageSettingsCtrl from './controllers/mediaPageSettings'
 import * as heroCarouselCtrl from './controllers/heroCarousel'
 import * as facebookCtrl from './controllers/facebook'
+import * as liftsyncCtrl from './controllers/liftsync'
 import { requireAuth, requireAdmin, requireSyncKey } from './middleware/auth'
 import { rateLimit } from './middleware/rateLimit'
 
@@ -28,11 +29,23 @@ const router = Router()
 // Throttle auth + payment endpoints to limit brute-force / abuse.
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 30, message: 'Too many attempts, please try again later.' })
 const paymentLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 30, key: (req) => (req as any).user?.id || req.ip || 'unknown' })
+// Keyed by IP (not an authenticated user yet) - prevents brute-forcing
+// activation codes by guessing.
+const liftsyncActivateLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 20, message: 'Too many attempts, please try again later.' })
 
 // Auth
 router.post('/api/auth/signup', authLimiter, authCtrl.signup)
 router.post('/api/auth/login', authLimiter, authCtrl.login)
 router.post('/api/auth/google/callback', authLimiter, authCtrl.googleCallback)
+
+// LiftSync desktop app licensing (Google sign-in + activation code)
+router.post('/api/liftsync/auth/google', authLimiter, liftsyncCtrl.googleAuth)
+router.post('/api/liftsync/activate', liftsyncActivateLimiter, liftsyncCtrl.activate)
+router.post('/api/liftsync/verify', liftsyncCtrl.verifyLicense)
+router.get('/api/admin/liftsync/codes', requireAdmin, liftsyncCtrl.adminListCodes)
+router.post('/api/admin/liftsync/codes', requireAdmin, liftsyncCtrl.adminCreateCodes)
+router.patch('/api/admin/liftsync/codes/:id', requireAdmin, liftsyncCtrl.adminUpdateCode)
+router.get('/api/admin/liftsync/users', requireAdmin, liftsyncCtrl.adminListUsers)
 
 // Products (public reads, admin-only writes)
 router.get('/api/products', productsCtrl.listProducts)

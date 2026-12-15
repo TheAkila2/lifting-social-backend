@@ -32,7 +32,17 @@ async function main() {
   // (server-to-server, curl, the WL-System sync) are allowed through.
   const allowedOrigins = (
     process.env.CORS_ORIGINS ||
-    [process.env.FRONTEND_URL, 'http://localhost:3001', 'https://www.theliftingsocial.com', 'https://theliftingsocial.com']
+    [
+      process.env.FRONTEND_URL,
+      'http://localhost:3001',
+      'https://www.theliftingsocial.com',
+      'https://theliftingsocial.com',
+      // The LiftSync desktop app's renderer is served by its own local
+      // Express server on this fixed port (apps/desktop/src/server/config),
+      // so requests to /api/liftsync/* genuinely originate from this origin
+      // in every installation, not a web page.
+      'http://localhost:47293',
+    ]
       .filter(Boolean)
       .join(',')
   )

@@ -17,6 +17,21 @@ export const CLOUDINARY_API_KEY = process.env.CLOUDINARY_API_KEY || ''
 export const CLOUDINARY_API_SECRET = process.env.CLOUDINARY_API_SECRET || ''
 export const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || ''
 export const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || ''
+// Separate OAuth client registered as a Google "Desktop app" type, used by
+// LiftSync's native loopback-redirect sign-in flow (no client secret - PKCE).
+export const LIFTSYNC_GOOGLE_CLIENT_ID = process.env.LIFTSYNC_GOOGLE_CLIENT_ID || ''
+// Ed25519 private key (PEM, PKCS8) used to sign LiftSync license payloads.
+// The matching public key is embedded in the desktop app build to verify
+// signatures offline - see the plan's Security section for why this must be
+// asymmetric (HMAC would let anyone extract the verification secret from the
+// packaged Electron app and forge unlimited valid licenses).
+// Normalize literal "\n" sequences to real newlines - most env var UIs
+// (Render, Vercel, etc.) mangle multi-line PEM values pasted as a single
+// line unless this is done; a no-op if real newlines were preserved.
+export const LIFTSYNC_LICENSE_PRIVATE_KEY = (process.env.LIFTSYNC_LICENSE_PRIVATE_KEY || '').replace(/\\n/g, '\n')
+if (process.env.NODE_ENV === 'production' && !process.env.LIFTSYNC_LICENSE_PRIVATE_KEY) {
+  throw new Error('LIFTSYNC_LICENSE_PRIVATE_KEY must be set in production')
+}
 // Shared secret for authenticating inbound WL-System sync webhooks.
 // Must match SYNC_API_KEY configured on the WL-System backend.
 export const SYNC_API_KEY = process.env.SYNC_API_KEY || ''
