@@ -20,6 +20,7 @@ export const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || ''
 // Separate OAuth client registered as a Google "Desktop app" type, used by
 // LiftSync's native loopback-redirect sign-in flow (no client secret - PKCE).
 export const LIFTSYNC_GOOGLE_CLIENT_ID = process.env.LIFTSYNC_GOOGLE_CLIENT_ID || ''
+export const LIFTSYNC_GOOGLE_CLIENT_SECRET = process.env.LIFTSYNC_GOOGLE_CLIENT_SECRET || ''
 // Ed25519 private key (PEM, PKCS8) used to sign LiftSync license payloads.
 // The matching public key is embedded in the desktop app build to verify
 // signatures offline - see the plan's Security section for why this must be

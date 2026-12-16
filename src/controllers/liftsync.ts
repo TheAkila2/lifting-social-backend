@@ -4,23 +4,25 @@ import jwt from 'jsonwebtoken'
 import { getSupabaseClient } from '../utils/db'
 import { signToken, verifyToken } from '../utils/jwt'
 import { signLicensePayload, generateActivationCode, LicensePayload } from '../utils/license'
-import { LIFTSYNC_GOOGLE_CLIENT_ID } from '../config'
+import { LIFTSYNC_GOOGLE_CLIENT_ID, LIFTSYNC_GOOGLE_CLIENT_SECRET } from '../config'
 import { AuthRequest } from '../middleware/auth'
 
 // --- Desktop app: Google sign-in (step 1) ---------------------------------
 //
-// Uses PKCE (code_verifier, no client secret) since LiftSync's Google OAuth
-// client is registered as a "Desktop app" type, which per Google's own docs
-// can't keep a secret confidential - PKCE is the correct flow for this
-// client type, not the client_secret flow the web login uses.
+// Uses PKCE (code_verifier) for the authorization request, since the
+// desktop app can't keep a secret confidential. Google's token endpoint
+// still requires client_secret in the exchange regardless of app type
+// though (confirmed via Google's own "invalid_request: client_secret is
+// missing" error) - the "public client" distinction affects the consent
+// screen, not this endpoint. The secret is only ever used here, server-side.
 export async function googleAuth(req: Request, res: Response) {
   try {
     const { code, codeVerifier, redirectUri } = req.body
     if (!code || !codeVerifier || !redirectUri) {
       return res.status(400).json({ message: 'Missing code, codeVerifier, or redirectUri' })
     }
-    if (!LIFTSYNC_GOOGLE_CLIENT_ID) {
-      console.error('LiftSync Google OAuth not configured (missing LIFTSYNC_GOOGLE_CLIENT_ID)')
+    if (!LIFTSYNC_GOOGLE_CLIENT_ID || !LIFTSYNC_GOOGLE_CLIENT_SECRET) {
+      console.error('LiftSync Google OAuth not configured (missing LIFTSYNC_GOOGLE_CLIENT_ID/SECRET)')
       return res.status(500).json({ message: 'Google login not configured' })
     }
 
@@ -31,6 +33,7 @@ export async function googleAuth(req: Request, res: Response) {
         new URLSearchParams({
           code,
           client_id: LIFTSYNC_GOOGLE_CLIENT_ID,
+          client_secret: LIFTSYNC_GOOGLE_CLIENT_SECRET,
           code_verifier: codeVerifier,
           redirect_uri: redirectUri,
           grant_type: 'authorization_code',
