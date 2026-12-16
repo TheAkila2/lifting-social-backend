@@ -93,6 +93,39 @@ export async function googleAuth(req: Request, res: Response) {
 }
 
 // --- Desktop app: activation code (step 2) --------------------------------
+// Shared by both /activate (fresh Google sign-in, pendingToken proves
+// identity) and /renew (already-licensed install, googleId from the cached
+// license proves identity instead) - same redemption rules either way.
+async function redeemCodeForAppUser(appUserId: string, rawCode: string) {
+  const supabase = getSupabaseClient()
+  const normalizedCode = String(rawCode).trim().toUpperCase()
+
+  const { data: activationCode } = await supabase
+    .from('liftsync_activation_codes')
+    .select('*')
+    .eq('code', normalizedCode)
+    .single()
+
+  if (!activationCode) return { error: { status: 404, message: 'Invalid activation code' } }
+  if (activationCode.status !== 'active') return { error: { status: 403, message: 'This code has been revoked' } }
+  if (new Date(activationCode.expires_at) <= new Date()) {
+    return { error: { status: 403, message: 'This code has expired' } }
+  }
+  if (activationCode.assigned_app_user_id && activationCode.assigned_app_user_id !== appUserId) {
+    return { error: { status: 409, message: 'This code is already in use by another account' } }
+  }
+
+  if (!activationCode.assigned_app_user_id) {
+    await supabase
+      .from('liftsync_activation_codes')
+      .update({ assigned_app_user_id: appUserId })
+      .eq('id', activationCode.id)
+  }
+  await supabase.from('liftsync_app_users').update({ last_seen_at: new Date().toISOString() }).eq('id', appUserId)
+
+  return { activationCode }
+}
+
 export async function activate(req: Request, res: Response) {
   try {
     const { pendingToken, code } = req.body
@@ -106,8 +139,6 @@ export async function activate(req: Request, res: Response) {
     }
 
     const supabase = getSupabaseClient()
-    const normalizedCode = String(code).trim().toUpperCase()
-
     const { data: appUser } = await supabase
       .from('liftsync_app_users')
       .select('*')
@@ -115,31 +146,42 @@ export async function activate(req: Request, res: Response) {
       .single()
     if (!appUser) return res.status(401).json({ message: 'Account not found. Please sign in again.' })
 
-    const { data: activationCode } = await supabase
-      .from('liftsync_activation_codes')
-      .select('*')
-      .eq('code', normalizedCode)
-      .single()
+    const { activationCode, error } = await redeemCodeForAppUser(appUser.id, code)
+    if (error) return res.status(error.status).json({ message: error.message })
 
-    if (!activationCode) return res.status(404).json({ message: 'Invalid activation code' })
-    if (activationCode.status !== 'active') return res.status(403).json({ message: 'This code has been revoked' })
-    if (new Date(activationCode.expires_at) <= new Date()) {
-      return res.status(403).json({ message: 'This code has expired' })
+    const payload: LicensePayload = {
+      email: appUser.email,
+      name: appUser.name,
+      googleId: appUser.google_id,
+      expiresAt: activationCode.expires_at,
+      status: 'active',
+      issuedAt: new Date().toISOString(),
     }
-    if (activationCode.assigned_app_user_id && activationCode.assigned_app_user_id !== appUser.id) {
-      return res.status(409).json({ message: 'This code is already in use by another account' })
-    }
+    res.json(signLicensePayload(payload))
+  } catch (err) {
+    console.error(err)
+    res.status(500).json({ message: 'Server error' })
+  }
+}
 
-    if (!activationCode.assigned_app_user_id) {
-      await supabase
-        .from('liftsync_activation_codes')
-        .update({ assigned_app_user_id: appUser.id })
-        .eq('id', activationCode.id)
-    }
-    await supabase
+// --- Desktop app: renew with a new code on an already-licensed install -----
+// No pendingToken needed - the googleId from the install's own cached
+// license is what proves identity here, same trust level as /verify.
+export async function renew(req: Request, res: Response) {
+  try {
+    const { googleId, code } = req.body
+    if (!googleId || !code) return res.status(400).json({ message: 'Missing googleId or code' })
+
+    const supabase = getSupabaseClient()
+    const { data: appUser } = await supabase
       .from('liftsync_app_users')
-      .update({ last_seen_at: new Date().toISOString() })
-      .eq('id', appUser.id)
+      .select('*')
+      .eq('google_id', googleId)
+      .single()
+    if (!appUser) return res.status(401).json({ message: 'Account not found' })
+
+    const { activationCode, error } = await redeemCodeForAppUser(appUser.id, code)
+    if (error) return res.status(error.status).json({ message: error.message })
 
     const payload: LicensePayload = {
       email: appUser.email,
