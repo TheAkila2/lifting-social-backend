@@ -28,10 +28,13 @@ export const LIFTSYNC_GOOGLE_CLIENT_ID = process.env.LIFTSYNC_GOOGLE_CLIENT_ID |
 // Normalize literal "\n" sequences to real newlines - most env var UIs
 // (Render, Vercel, etc.) mangle multi-line PEM values pasted as a single
 // line unless this is done; a no-op if real newlines were preserved.
+//
+// Deliberately NOT fail-fast like JWT_SECRET above: this backend serves the
+// whole public website, and LiftSync licensing is one optional feature of
+// it. A missing key here should only break /api/liftsync/* routes (handled
+// in src/utils/license.ts, which throws there instead), never take down
+// unrelated routes like /api/products.
 export const LIFTSYNC_LICENSE_PRIVATE_KEY = (process.env.LIFTSYNC_LICENSE_PRIVATE_KEY || '').replace(/\\n/g, '\n')
-if (process.env.NODE_ENV === 'production' && !process.env.LIFTSYNC_LICENSE_PRIVATE_KEY) {
-  throw new Error('LIFTSYNC_LICENSE_PRIVATE_KEY must be set in production')
-}
 // Shared secret for authenticating inbound WL-System sync webhooks.
 // Must match SYNC_API_KEY configured on the WL-System backend.
 export const SYNC_API_KEY = process.env.SYNC_API_KEY || ''
