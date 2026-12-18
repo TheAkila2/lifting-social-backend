@@ -183,12 +183,12 @@ async function sendAdminOrderNotificationSMS(orderNumber, customerName, phone, a
 /**
  * Send delivery update SMS to customer
  */
-async function sendDeliveryUpdateSMS(phone, orderNumber, status) {
+async function sendDeliveryUpdateSMS(phone, orderNumber, status, trackingNumber) {
     const senderId = process.env.TEXTLK_SENDER_ID || 'LiftSocial';
     let messageText;
     switch (status) {
         case 'shipped':
-            messageText = `Your Lifting Social order #${orderNumber.slice(-8)} has shipped! Track it soon.`;
+            messageText = `Your Lifting Social order #${orderNumber.slice(-8)} has shipped!`;
             break;
         case 'delivered':
             messageText = `Your Lifting Social order #${orderNumber.slice(-8)} has been delivered! Enjoy!`;
@@ -197,6 +197,9 @@ async function sendDeliveryUpdateSMS(phone, orderNumber, status) {
         default:
             messageText = `Your Lifting Social order #${orderNumber.slice(-8)} is being prepared.`;
             break;
+    }
+    if (trackingNumber) {
+        messageText += ` Tracking No: ${trackingNumber}`;
     }
     console.log(`[SMS] Delivery Update - Order: ${orderNumber}, Status: ${status}`);
     return await sendSMS(phone, messageText, senderId);

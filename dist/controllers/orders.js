@@ -483,7 +483,7 @@ async function updateOrderStatus(req, res) {
                 // Send delivery update SMS
                 if (smsStatus) {
                     try {
-                        const smsResult = await (0, sms_1.sendDeliveryUpdateSMS)(customerPhone, order.order_number, smsStatus);
+                        const smsResult = await (0, sms_1.sendDeliveryUpdateSMS)(customerPhone, order.order_number, smsStatus, trackingNumber || undefined);
                         if (smsResult.success) {
                             console.log(`✅ Delivery update SMS sent for status: ${smsStatus}`);
                         }
@@ -530,8 +530,6 @@ async function deleteOrder(req, res) {
         if (fetchError || !order) {
             return res.status(404).json({ message: 'Order not found' });
         }
-        const customerPhone = order.shipping_address?.phone;
-        const customerName = order.shipping_address?.fullName || 'Customer';
         const { error: deleteError } = await supabase
             .from('orders')
             .delete()
@@ -540,16 +538,10 @@ async function deleteOrder(req, res) {
             console.error('Error deleting order:', deleteError);
             return res.status(500).json({ message: 'Failed to delete order' });
         }
-        // Treat deletion as a cancellation notice for the customer when we have a phone number.
-        if (customerPhone) {
-            try {
-                await (0, sms_1.sendOrderCancelledSMS)(customerPhone, order.order_number, customerName);
-                console.log(`✅ Order deletion cancellation SMS sent to ${customerPhone}`);
-            }
-            catch (smsError) {
-                console.error('Error sending deletion cancellation SMS:', smsError);
-            }
-        }
+        // Deliberately no customer notification here - deleting an order is an
+        // admin housekeeping action (e.g. removing test/duplicate orders), not a
+        // cancellation the customer should be told about. Use "Cancelled" status
+        // instead if the order itself needs to be communicated as cancelled.
         res.json({ message: 'Order deleted successfully' });
     }
     catch (err) {
