@@ -7,8 +7,11 @@ exports.signup = signup;
 exports.googleCallback = googleCallback;
 exports.login = login;
 const bcryptjs_1 = __importDefault(require("bcryptjs"));
+const axios_1 = __importDefault(require("axios"));
+const jsonwebtoken_1 = __importDefault(require("jsonwebtoken"));
 const db_1 = require("../utils/db");
 const jwt_1 = require("../utils/jwt");
+const config_1 = require("../config");
 async function signup(req, res) {
     try {
         const { name, email, password } = req.body;
@@ -57,7 +60,43 @@ async function signup(req, res) {
 }
 async function googleCallback(req, res) {
     try {
-        const { email, name, avatar, googleId } = req.body;
+        let { id, email, name, avatar, googleId } = req.body;
+        const { code, redirectUri } = req.body;
+        // Direct Google OAuth: exchange the authorization code for tokens, then
+        // read the user's identity from the id_token. The code comes from our own
+        // /auth/callback page; Supabase is not involved in this flow.
+        if (code) {
+            if (!config_1.GOOGLE_CLIENT_ID || !config_1.GOOGLE_CLIENT_SECRET) {
+                console.error('Google OAuth not configured (missing GOOGLE_CLIENT_ID/SECRET)');
+                return res.status(500).json({ message: 'Google login not configured' });
+            }
+            try {
+                const tokenResp = await axios_1.default.post('https://oauth2.googleapis.com/token', new URLSearchParams({
+                    code,
+                    client_id: config_1.GOOGLE_CLIENT_ID,
+                    client_secret: config_1.GOOGLE_CLIENT_SECRET,
+                    redirect_uri: redirectUri,
+                    grant_type: 'authorization_code',
+                }).toString(), { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+                const idToken = tokenResp.data?.id_token;
+                // The id_token is trusted: it was returned directly by Google's token
+                // endpoint over TLS, authenticated with our client secret, so signature
+                // verification is not required (per Google's docs).
+                const payload = idToken ? jsonwebtoken_1.default.decode(idToken) : null;
+                if (!payload?.email) {
+                    return res.status(401).json({ message: 'Google authentication failed' });
+                }
+                email = payload.email;
+                name = payload.name || email.split('@')[0];
+                avatar = payload.picture;
+                googleId = payload.sub;
+                id = undefined; // no external uid to align in the direct flow
+            }
+            catch (err) {
+                console.error('Google token exchange failed:', err?.response?.data || err.message);
+                return res.status(401).json({ message: 'Google authentication failed' });
+            }
+        }
         if (!email)
             return res.status(400).json({ message: 'Missing email' });
         const supabase = (0, db_1.getSupabaseClient)();
@@ -75,6 +114,7 @@ async function googleCallback(req, res) {
             let insertResult = await supabase
                 .from('website_users')
                 .insert([{
+                    ...(id ? { id } : {}),
                     name: name || email.split('@')[0],
                     email,
                     avatar,
@@ -92,6 +132,7 @@ async function googleCallback(req, res) {
                 insertResult = await supabase
                     .from('website_users')
                     .insert([{
+                        ...(id ? { id } : {}),
                         name: name || email.split('@')[0],
                         email,
                         avatar,
@@ -106,6 +147,7 @@ async function googleCallback(req, res) {
                     insertResult = await supabase
                         .from('website_users')
                         .insert([{
+                            ...(id ? { id } : {}),
                             name: name || email.split('@')[0],
                             email,
                             avatar,
@@ -115,11 +157,28 @@ async function googleCallback(req, res) {
                         .single();
                 }
             }
-            if (insertResult.error) {
+            if (insertResult.error && insertResult.error.code === '23505') {
+                // Race: a concurrent request already created this user (unique
+                // violation on email/id) — just re-fetch the existing row.
+                console.log('User already exists (concurrent create), re-fetching:', email);
+                const { data: raced } = await supabase
+                    .from('website_users')
+                    .select('*')
+                    .eq('email', email)
+                    .single();
+                if (!raced) {
+                    console.error('Google signup error:', insertResult.error);
+                    return res.status(500).json({ message: 'Failed to create user' });
+                }
+                user = raced;
+            }
+            else if (insertResult.error) {
                 console.error('Google signup error:', insertResult.error);
                 return res.status(500).json({ message: 'Failed to create user' });
             }
-            user = insertResult.data;
+            else {
+                user = insertResult.data;
+            }
         }
         else {
             // User exists - try to update with Google ID if OAuth columns exist
@@ -153,8 +212,6 @@ async function googleCallback(req, res) {
             name: user.name,
             role: user.role
         });
-        console.log('✅ Generated JWT token for:', email);
-        console.log('Token preview:', token.substring(0, 50) + '...');
         return res.json({
             success: true,
             data: {

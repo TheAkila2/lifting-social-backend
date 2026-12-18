@@ -175,7 +175,7 @@ router.post('/api/uploads', requireAuth, uploadsCtrl.uploadMiddleware, uploadsCt
 // Payments (authenticated users can create; the webhook is mounted directly
 // on the app in index.ts, ahead of express.json(), so it gets the raw body
 // its signature verification needs)
-router.post('/api/payments/create', requireAuth, paymentLimiter, paymentsCtrl.createCheckout)
+router.post('/api/payments/create-intent', requireAuth, paymentLimiter, paymentsCtrl.createPaymentIntent)
 
 // Profile (authenticated users only)
 router.get('/api/profile', requireAuth, profileCtrl.getProfile)

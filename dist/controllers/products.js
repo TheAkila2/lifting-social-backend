@@ -26,10 +26,12 @@ function toCamelCase(obj) {
 async function listProducts(req, res) {
     try {
         const supabase = (0, db_1.getSupabaseClient)();
-        const { data: products, error } = await supabase
-            .from('products')
-            .select('*')
-            .limit(50);
+        const includeHidden = req.query.includeHidden === 'true';
+        let query = supabase.from('products').select('*').limit(50);
+        if (!includeHidden) {
+            query = query.neq('visible', false);
+        }
+        const { data: products, error } = await query;
         if (error)
             throw error;
         return res.json(toCamelCase(products || []));
@@ -59,7 +61,7 @@ async function getProduct(req, res) {
 }
 async function createProduct(req, res) {
     try {
-        const { name, slug, price, comparePrice, image, images, description, category, subcategory, inventory, inStock, featured, sizes, colors, material, care, servings, features, shippingType, shippingAmount } = req.body;
+        const { name, slug, price, comparePrice, image, images, description, category, subcategory, inventory, inStock, featured, visible, sizes, colors, material, care, servings, features, shippingType, shippingAmount } = req.body;
         if (!name || !slug || !price) {
             return res.status(400).json({ message: 'Name, slug, and price are required' });
         }
@@ -88,6 +90,7 @@ async function createProduct(req, res) {
                 inventory: inventory || 0,
                 in_stock: inStock !== undefined ? inStock : true,
                 featured: featured || false,
+                visible: visible !== undefined ? visible : true,
                 sizes,
                 colors,
                 material,
@@ -178,10 +181,11 @@ async function searchProducts(req, res) {
         }
         const searchTerm = q.toLowerCase().trim();
         const supabase = (0, db_1.getSupabaseClient)();
-        // Search in name, description, and category
+        // Search in name, description, and category — hide products flagged as not visible
         const { data: products, error } = await supabase
             .from('products')
             .select('*')
+            .neq('visible', false)
             .or(`name.ilike.%${searchTerm}%,description.ilike.%${searchTerm}%,category.ilike.%${searchTerm}%`)
             .limit(20);
         if (error) {
@@ -220,6 +224,7 @@ async function getRelatedProducts(req, res) {
             .eq('category', currentProduct.category)
             .neq('id', productId)
             .eq('in_stock', true)
+            .neq('visible', false)
             .limit(limit * 2); // Get more than needed for randomization
         if (relatedError) {
             console.error('Related products error:', relatedError);
@@ -258,11 +263,12 @@ async function fixProductsStock(req, res) {
                 outOfStock: 0
             });
         }
-        // Update all products to be in stock
+        // Only re-flag out-of-stock products as in stock. Do NOT overwrite the
+        // `inventory` counts — those are the source of truth for oversell protection.
         const { error: updateError } = await supabase
             .from('products')
-            .update({ in_stock: true, inventory: 100 })
-            .gte('id', '00000000-0000-0000-0000-000000000000'); // Update all
+            .update({ in_stock: true })
+            .eq('in_stock', false);
         if (updateError)
             throw updateError;
         console.log(`✅ Updated ${outOfStock} products to in stock`);

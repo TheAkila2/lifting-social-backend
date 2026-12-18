@@ -676,6 +676,8 @@ export async function submitFinalEntry(req: Request, res: Response) {
 // or webhook verification. That let any logged-in user self-confirm a free,
 // confirmed entry. It is locked until a real payment method (Payments.lk online, or
 // admin-confirmed offline) is wired up. Do NOT re-enable client self-confirm.
+// (The shop checkout flow now uses Stripe - this entry-fee flow is separate
+// and unrelated, and remains disabled regardless.)
 export async function payEntryFee(_req: Request, res: Response) {
   return res.status(503).json({
     message: 'Online entry-fee payment is currently unavailable. Please contact the organizer.'

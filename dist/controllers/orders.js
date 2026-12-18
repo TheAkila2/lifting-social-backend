@@ -1,4 +1,7 @@
 "use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.createOrder = createOrder;
 exports.getUserOrders = getUserOrders;
@@ -8,15 +11,74 @@ exports.cancelOrder = cancelOrder;
 exports.getAllOrders = getAllOrders;
 exports.updateOrderStatus = updateOrderStatus;
 exports.deleteOrder = deleteOrder;
+const crypto_1 = __importDefault(require("crypto"));
 const db_1 = require("../utils/db");
 const email_1 = require("../services/email");
 const sms_1 = require("../lib/sms");
+// Unguessable order number: timestamp (base36) + 8 hex chars of CSPRNG entropy.
+function generateOrderNumber() {
+    return `LS${Date.now().toString(36).toUpperCase()}${crypto_1.default.randomBytes(4).toString('hex').toUpperCase()}`;
+}
+// Atomically reserve `qty` units using optimistic concurrency: the UPDATE only
+// applies if `inventory` is unchanged since we read it, so two concurrent
+// orders can't both decrement the same units (prevents overselling). Products
+// with a null inventory are treated as untracked and fall back to in_stock.
+async function reserveStock(supabase, productId, qty) {
+    for (let attempt = 0; attempt < 5; attempt++) {
+        const { data: product } = await supabase
+            .from('products')
+            .select('inventory, in_stock')
+            .eq('id', productId)
+            .single();
+        if (!product || product.in_stock === false)
+            return 'insufficient';
+        if (product.inventory === null || product.inventory === undefined)
+            return 'untracked';
+        if (product.inventory < qty)
+            return 'insufficient';
+        const newInventory = product.inventory - qty;
+        const { data: updated } = await supabase
+            .from('products')
+            .update({ inventory: newInventory, in_stock: newInventory > 0 })
+            .eq('id', productId)
+            .eq('inventory', product.inventory) // optimistic lock: only if unchanged
+            .select('id');
+        if (updated && updated.length > 0)
+            return 'reserved';
+        // Lost the race against a concurrent order; re-read and retry.
+    }
+    return 'insufficient';
+}
+// Best-effort restore of reserved units (used when a later step fails).
+async function releaseStock(supabase, productId, qty) {
+    for (let attempt = 0; attempt < 5; attempt++) {
+        const { data: product } = await supabase
+            .from('products')
+            .select('inventory')
+            .eq('id', productId)
+            .single();
+        if (!product || product.inventory === null || product.inventory === undefined)
+            return;
+        const { data: updated } = await supabase
+            .from('products')
+            .update({ inventory: product.inventory + qty, in_stock: true })
+            .eq('id', productId)
+            .eq('inventory', product.inventory)
+            .select('id');
+        if (updated && updated.length > 0)
+            return;
+    }
+}
 // Create new order
 async function createOrder(req, res) {
     try {
-        const { items, shippingAddress, billingAddress, paymentMethod, shippingMethod, shippingCost, notes } = req.body;
+        const { items, shippingAddress, billingAddress, paymentMethod, shippingMethod, notes } = req.body;
         if (!items || items.length === 0) {
             return res.status(400).json({ message: 'Order must contain at least one item' });
+        }
+        const sa = shippingAddress || {};
+        if (!sa.fullName?.trim() || !sa.address?.trim() || !sa.city?.trim() || !sa.phone?.trim()) {
+            return res.status(400).json({ message: 'A complete shipping address (name, address, city, phone) is required' });
         }
         const supabase = (0, db_1.getSupabaseClient)();
         // Calculate totals
@@ -24,6 +86,9 @@ async function createOrder(req, res) {
         let calculatedShipping = 0;
         const orderItems = [];
         for (const item of items) {
+            if (!item.productId || !Number.isInteger(item.quantity) || item.quantity <= 0) {
+                return res.status(400).json({ message: 'Invalid order item' });
+            }
             const { data: product, error } = await supabase
                 .from('products')
                 .select('*')
@@ -51,12 +116,23 @@ async function createOrder(req, res) {
                 color: item.color,
             });
         }
-        // Use calculated shipping, or provided shipping cost if sent (for backward compatibility)
-        // If shippingCost is explicitly 0, respect that
-        const shippingFee = shippingCost !== undefined ? shippingCost : calculatedShipping;
+        // Shipping is always computed server-side from product data; never trust a
+        // client-supplied amount (would allow shipping/total tampering).
+        const shippingFee = calculatedShipping;
         const total = subtotal + shippingFee;
-        // Generate unique order number (LS + timestamp + random)
-        const orderNumber = `LS${Date.now()}${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
+        const orderNumber = generateOrderNumber();
+        // Reserve stock before creating the order so we never oversell.
+        const reserved = [];
+        for (const item of items) {
+            const result = await reserveStock(supabase, item.productId, item.quantity);
+            if (result === 'insufficient') {
+                for (const r of reserved)
+                    await releaseStock(supabase, r.productId, r.quantity);
+                return res.status(409).json({ message: 'Insufficient stock for one or more items. Please review your cart.' });
+            }
+            if (result === 'reserved')
+                reserved.push({ productId: item.productId, quantity: item.quantity });
+        }
         // Create order
         const { data: order, error } = await supabase
             .from('orders')
@@ -77,6 +153,9 @@ async function createOrder(req, res) {
             .select()
             .single();
         if (error) {
+            // Roll back the stock we reserved for this failed order.
+            for (const r of reserved)
+                await releaseStock(supabase, r.productId, r.quantity);
             console.error('Create order error:', error);
             return res.status(500).json({ message: 'Failed to create order' });
         }
@@ -109,28 +188,8 @@ async function createOrder(req, res) {
             console.error('Failed to send order confirmation email:', emailError);
             // Don't fail the order if email fails
         }
-        // Send an immediate admin alert for the new order.
-        // This keeps the admin notified as soon as the order is placed, before payment is completed.
-        try {
-            const { data: user } = await supabase
-                .from('website_users')
-                .select('name, phone')
-                .eq('id', req.user.id)
-                .single();
-            const customerName = user?.name || shippingAddress.fullName || 'Customer';
-            const customerPhone = shippingAddress.phone || user?.phone || 'N/A';
-            const adminSmsResult = await (0, sms_1.sendAdminOrderNotificationSMS)(order.order_number, customerName, customerPhone, total);
-            if (adminSmsResult.success) {
-                console.log(`✅ Admin order SMS sent for ${order.order_number}`);
-            }
-            else {
-                console.warn(`⚠️ Admin order SMS failed: ${adminSmsResult.message}`);
-            }
-        }
-        catch (smsError) {
-            console.error('Failed to send admin order SMS:', smsError);
-            // Don't fail the order if the admin SMS fails
-        }
+        // NOTE: the admin SMS is sent only once payment is confirmed (in the
+        // Stripe webhook), so admins aren't alerted for unpaid/abandoned orders.
         res.status(201).json({
             message: 'Order created successfully',
             order
@@ -232,10 +291,24 @@ async function reorder(req, res) {
         }
         const shippingFee = calculatedShipping;
         const total = subtotal + shippingFee;
+        const orderNumber = generateOrderNumber();
+        // Reserve stock before creating the order so we never oversell.
+        const reserved = [];
+        for (const item of items) {
+            const result = await reserveStock(supabase, item.productId, item.quantity);
+            if (result === 'insufficient') {
+                for (const r of reserved)
+                    await releaseStock(supabase, r.productId, r.quantity);
+                return res.status(409).json({ message: 'Insufficient stock for one or more items.' });
+            }
+            if (result === 'reserved')
+                reserved.push({ productId: item.productId, quantity: item.quantity });
+        }
         const { data: newOrder, error: createError } = await supabase
             .from('orders')
             .insert([{
                 user_id: req.user.id,
+                order_number: orderNumber,
                 items,
                 subtotal,
                 shipping_fee: shippingFee,
@@ -243,11 +316,15 @@ async function reorder(req, res) {
                 shipping_address: user.shipping_address || oldOrder.shipping_address,
                 billing_address: user.billing_address || oldOrder.billing_address,
                 payment_method: oldOrder.payment_method,
+                order_status: 'pending',
+                payment_status: 'pending',
                 notes: `Reorder of ${oldOrder.order_number}`,
             }])
             .select()
             .single();
         if (createError) {
+            for (const r of reserved)
+                await releaseStock(supabase, r.productId, r.quantity);
             console.error('Reorder error:', createError);
             return res.status(500).json({ message: 'Failed to reorder' });
         }
@@ -319,11 +396,15 @@ async function cancelOrder(req, res) {
 async function getAllOrders(req, res) {
     try {
         const { status, paymentStatus } = req.query;
+        // Cap how many rows we load; supports ?limit= & ?offset= for older orders.
+        const limit = Math.min(Math.max(Number(req.query.limit) || 200, 1), 500);
+        const offset = Math.max(Number(req.query.offset) || 0, 0);
         const supabase = (0, db_1.getSupabaseClient)();
         let query = supabase
             .from('orders')
             .select('*')
-            .order('created_at', { ascending: false });
+            .order('created_at', { ascending: false })
+            .range(offset, offset + limit - 1);
         if (status)
             query = query.eq('order_status', status);
         if (paymentStatus)

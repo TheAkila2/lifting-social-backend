@@ -82,8 +82,6 @@ async function getRegistration(req, res) {
 async function registerForEvent(req, res) {
     try {
         console.log('📝 Registration request received');
-        console.log('User ID:', req.user.id);
-        console.log('Request body:', JSON.stringify(req.body, null, 2));
         const userId = req.user.id;
         const { competitionId, 
         // Team registration fields (NEW)
@@ -125,18 +123,27 @@ async function registerForEvent(req, res) {
         if (competition.registration_end && new Date(competition.registration_end) < now) {
             return res.status(400).json({ message: 'Registration deadline has passed' });
         }
-        // Check if already registered (for team registrations only)
-        if (isTeamRegistration) {
+        // Prevent duplicate registrations by the same user for this competition.
+        {
             const { data: existing } = await supabase
                 .from('event_registrations')
                 .select('id')
                 .eq('user_id', userId)
                 .eq('competition_id', compId)
-                .eq('is_team_registration', true)
-                .single();
-            if (existing) {
-                return res.status(400).json({ message: 'You already have a team registered for this competition' });
+                .eq('is_team_registration', !!isTeamRegistration)
+                .limit(1);
+            if (existing && existing.length > 0) {
+                return res.status(400).json({
+                    message: isTeamRegistration
+                        ? 'You already have a team registered for this competition'
+                        : 'You are already registered for this competition'
+                });
             }
+        }
+        // Enforce capacity if a limit is configured.
+        if (competition.max_participants &&
+            (competition.current_participants || 0) >= competition.max_participants) {
+            return res.status(409).json({ message: 'This competition is full' });
         }
         // Validate team registration fields
         if (isTeamRegistration) {
@@ -594,49 +601,17 @@ async function submitFinalEntry(req, res) {
     }
 }
 // Pay entry fee
-async function payEntryFee(req, res) {
-    try {
-        const userId = req.user.id;
-        const { id } = req.params;
-        const { paymentId, paymentAmount } = req.body;
-        const supabase = (0, db_1.getSupabaseClient)();
-        // Get registration
-        const { data: registration, error: regError } = await supabase
-            .from('event_registrations')
-            .select('*, competition:competitions(id, name, entry_fee)')
-            .eq('id', id)
-            .eq('user_id', userId)
-            .single();
-        if (regError || !registration) {
-            return res.status(404).json({ message: 'Registration not found' });
-        }
-        // Validate status
-        if (!['final_approved', 'payment_pending'].includes(registration.status)) {
-            return res.status(400).json({ message: 'Final entry must be approved before payment' });
-        }
-        // Update payment status
-        const { data: updated, error: updateError } = await supabase
-            .from('event_registrations')
-            .update({
-            status: 'confirmed',
-            payment_status: 'paid',
-            payment_id: paymentId,
-            payment_amount: paymentAmount || registration.competition.entry_fee,
-            payment_date: new Date().toISOString(),
-            confirmed_at: new Date().toISOString()
-        })
-            .eq('id', id)
-            .select()
-            .single();
-        if (updateError) {
-            return res.status(500).json({ message: 'Failed to process payment' });
-        }
-        return res.json(updated);
-    }
-    catch (err) {
-        console.error('Error processing payment:', err);
-        return res.status(500).json({ message: 'Server error' });
-    }
+// DISABLED — this previously marked a registration as paid using values sent in
+// the request body (`paymentId`/`paymentAmount`), with no payment gateway, hash,
+// or webhook verification. That let any logged-in user self-confirm a free,
+// confirmed entry. It is locked until a real payment method (Payments.lk online, or
+// admin-confirmed offline) is wired up. Do NOT re-enable client self-confirm.
+// (The shop checkout flow now uses Stripe - this entry-fee flow is separate
+// and unrelated, and remains disabled regardless.)
+async function payEntryFee(_req, res) {
+    return res.status(503).json({
+        message: 'Online entry-fee payment is currently unavailable. Please contact the organizer.'
+    });
 }
 // ===== ADMIN FUNCTIONS =====
 // Get all registrations for a competition (admin)
@@ -1229,8 +1204,6 @@ async function updateRegistration(req, res) {
         const { id } = req.params;
         const supabase = (0, db_1.getSupabaseClient)();
         console.log('📝 Update registration request:', id);
-        console.log('User ID:', userId);
-        console.log('Update data:', req.body);
         // Check if registration exists and belongs to user
         const { data: registration, error: fetchError } = await supabase
             .from('event_registrations')

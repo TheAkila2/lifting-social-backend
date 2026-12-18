@@ -63,7 +63,7 @@ async function main() {
       credentials: true,
     })
   )
-  // Payments.lk webhook: must receive the exact raw bytes to verify its
+  // Stripe webhook: must receive the exact raw bytes to verify its
   // signature, so it's mounted ahead of the global JSON body parser below.
   app.post('/api/payments/webhook', express.raw({ type: 'application/json' }), paymentWebhook)
   // Facebook webhook: Meta signs the exact raw bytes with X-Hub-Signature-256,

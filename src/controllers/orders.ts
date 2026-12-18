@@ -206,7 +206,7 @@ export async function createOrder(req: AuthRequest, res: Response) {
     }
 
     // NOTE: the admin SMS is sent only once payment is confirmed (in the
-    // Payments.lk webhook), so admins aren't alerted for unpaid/abandoned orders.
+    // Stripe webhook), so admins aren't alerted for unpaid/abandoned orders.
 
     res.status(201).json({
       message: 'Order created successfully', 

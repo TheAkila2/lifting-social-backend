@@ -49,13 +49,13 @@ async function getProductReviews(req, res) {
         if (reviews && reviews.length > 0) {
             const userIds = [...new Set(reviews.map(r => r.user_id))];
             const { data: users } = await supabase_1.supabase
-                .from('users')
-                .select('id, name, email')
+                .from('website_users')
+                .select('id, full_name, email')
                 .in('id', userIds);
             // Map users to reviews
             const reviewsWithUsers = reviews.map(review => ({
                 ...review,
-                users: users?.find(u => u.id === review.user_id) || { id: review.user_id, name: 'Anonymous', email: '' }
+                users: users?.find(u => u.id === review.user_id) || { id: review.user_id, full_name: 'Anonymous', email: '' }
             }));
             return res.json(reviewsWithUsers);
         }

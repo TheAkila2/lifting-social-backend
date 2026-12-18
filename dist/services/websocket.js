@@ -8,9 +8,24 @@ let io = null;
  * Initialize WebSocket server for live competition updates
  */
 const initializeWebSocket = (httpServer) => {
+    // Mirrors the REST API's CORS allow-list (src/index.ts) — this used to only
+    // check a single FRONTEND_URL origin, which silently rejected the deployed
+    // site (https://theliftingsocial.com) and left the live scoreboard stuck
+    // on "Connecting..." forever with no error surfaced.
+    const allowedOrigins = (process.env.CORS_ORIGINS ||
+        [process.env.FRONTEND_URL, 'http://localhost:3001', 'https://www.theliftingsocial.com', 'https://theliftingsocial.com']
+            .filter(Boolean)
+            .join(','))
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
     io = new socket_io_1.Server(httpServer, {
         cors: {
-            origin: process.env.FRONTEND_URL || 'http://localhost:3000',
+            origin: (origin, cb) => {
+                if (!origin || allowedOrigins.includes(origin))
+                    return cb(null, true);
+                return cb(new Error('Not allowed by CORS'));
+            },
             methods: ['GET', 'POST'],
             credentials: true
         },

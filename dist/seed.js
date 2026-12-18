@@ -171,75 +171,8 @@ async function seed() {
         else {
             console.log(`✓ Created ${athletes?.length || 0} athletes`);
         }
-        // Create coaches
-        console.log('Creating coaches...');
-        const { data: coaches, error: coachError } = await supabase
-            .from('coaches')
-            .insert([
-            {
-                name: 'Pradeep Fernando',
-                title: 'Head Coach & Technical Director',
-                bio: 'Former national champion with over 15 years of coaching experience. Specialized in Olympic weightlifting technique and competition preparation.',
-                specializations: ['Olympic Weightlifting', 'Strength & Conditioning', 'Competition Preparation', 'Youth Development'],
-                certifications: ['IWF Level 3 Coach', 'NSCA-CSCS', 'Sports Nutrition Specialist'],
-                experience: 15,
-                availability: 'Mon-Fri: 6AM-9AM, 4PM-8PM | Sat: 7AM-12PM',
-                email: 'pradeep@liftingsocial.lk',
-                phone: '+94 77 123 4567',
-                image: '/images/coaches/pradeep.jpg',
-                featured: true,
-                champions_count: 12
-            },
-            {
-                name: 'Dr. Chamari Silva',
-                title: 'Sports Nutritionist & Performance Coach',
-                bio: 'PhD in Sports Nutrition with focus on weight class athletes. Provides comprehensive nutrition planning for competitive lifters.',
-                specializations: ['Sports Nutrition', 'Weight Management', 'Performance Optimization', 'Recovery Protocols'],
-                certifications: ['PhD Sports Nutrition', 'Registered Dietitian', 'ISSN Sports Nutritionist'],
-                experience: 10,
-                availability: 'Tue-Thu: 2PM-7PM | Sat: 9AM-1PM | Online consultations available',
-                email: 'chamari@liftingsocial.lk',
-                phone: '+94 77 234 5678',
-                image: '/images/coaches/chamari.jpg',
-                featured: true,
-                champions_count: 8
-            },
-            {
-                name: 'Roshan Perera',
-                title: 'Youth Development Coach',
-                bio: 'Specialized in coaching young athletes aged 10-18. Focuses on building proper movement patterns and fostering love for the sport.',
-                specializations: ['Youth Training', 'Beginner Programs', 'Technique Fundamentals', 'Athletic Development'],
-                certifications: ['IWF Level 2 Coach', 'Youth Athletic Development Certificate', 'First Aid & CPR'],
-                experience: 7,
-                availability: 'Mon-Fri: 4PM-8PM | Sat-Sun: 8AM-12PM',
-                email: 'roshan@liftingsocial.lk',
-                phone: '+94 77 345 6789',
-                image: '/images/coaches/roshan.jpg',
-                featured: false,
-                champions_count: 5
-            },
-            {
-                name: 'Nadeesha Gunasekara',
-                title: "Women's Weightlifting Specialist",
-                bio: 'Former national team athlete turned coach. Passionate about developing female athletes and creating specialized programs.',
-                specializations: ["Women's Training Programs", 'Competition Psychology', 'Technical Analysis', 'Long-term Athletic Development'],
-                certifications: ['IWF Level 2 Coach', 'Mental Performance Consultant', 'Biomechanics Certificate'],
-                experience: 9,
-                availability: 'Mon-Wed-Fri: 6AM-10AM, 5PM-8PM | Sat: 7AM-11AM',
-                email: 'nadeesha@liftingsocial.lk',
-                phone: '+94 77 456 7890',
-                image: '/images/coaches/nadeesha.jpg',
-                featured: true,
-                champions_count: 10
-            }
-        ])
-            .select();
-        if (coachError) {
-            console.error('Error creating coaches:', coachError);
-        }
-        else {
-            console.log(`✓ Created ${coaches?.length || 0} coaches`);
-        }
+        // Coaches are managed entirely through the admin dashboard (/admin/coaches)
+        // — no seed data inserted here.
         // Create events
         console.log('Creating events...');
         const { data: events, error: eventError } = await supabase

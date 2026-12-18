@@ -1,44 +1,23 @@
 "use strict";
-var __importDefault = (this && this.__importDefault) || function (mod) {
-    return (mod && mod.__esModule) ? mod : { "default": mod };
-};
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.createPayment = createPayment;
+exports.createPaymentIntent = createPaymentIntent;
 exports.paymentWebhook = paymentWebhook;
 const db_1 = require("../utils/db");
-const crypto_1 = __importDefault(require("crypto"));
+const stripe_1 = require("../lib/stripe");
+const config_1 = require("../config");
 const email_1 = require("../services/email");
 const sms_1 = require("../lib/sms");
-// Generate PayHere hash for payment request
-function generatePayHereHash(params) {
-    const { merchant_id, order_id, amount, currency, merchant_secret } = params;
-    // First, hash the merchant secret
-    const merchant_secret_hash = crypto_1.default.createHash('md5').update(merchant_secret).digest('hex').toUpperCase();
-    // Concatenate values
-    const hash_string = `${merchant_id}${order_id}${amount}${currency}${merchant_secret_hash}`;
-    // Hash the concatenated string
-    const final_hash = crypto_1.default.createHash('md5').update(hash_string).digest('hex').toUpperCase();
-    console.log('[PayHere Hash Debug]', {
-        merchant_id,
-        order_id,
-        amount,
-        currency,
-        merchant_secret_length: merchant_secret.length,
-        merchant_secret_hash,
-        hash_string,
-        final_hash,
-    });
-    return final_hash;
-}
-// Create payment with PayHere
-async function createPayment(req, res) {
+// Creates (or reuses) a Stripe PaymentIntent for an order and returns its
+// client secret, for the frontend's embedded Stripe Elements card form.
+// Unlike a hosted-checkout redirect flow, there's no separate redirect URL
+// here - the card form is rendered directly on the checkout page.
+async function createPaymentIntent(req, res) {
     try {
         const { orderId } = req.body;
         if (!orderId) {
             return res.status(400).json({ message: 'Order ID is required' });
         }
         const supabase = (0, db_1.getSupabaseClient)();
-        // Get order details
         const { data: order, error } = await supabase
             .from('orders')
             .select('*')
@@ -48,283 +27,183 @@ async function createPayment(req, res) {
         if (error || !order) {
             return res.status(404).json({ message: 'Order not found' });
         }
-        // Check if order is already paid
         if (order.payment_status === 'completed') {
             return res.status(400).json({ message: 'Order already paid' });
         }
-        // Check if mock mode is enabled (for development/testing without valid PayHere credentials)
-        if (process.env.PAYHERE_MOCK_MODE === 'true') {
-            console.log('[Mock Mode] PayHere payment creation in mock mode');
-            try {
-                // Safely extract names from shipping address
-                const fullName = order.shipping_address?.fullName || 'Customer';
-                const namesParts = fullName.split(' ');
-                const firstName = namesParts[0] || 'Customer';
-                const lastName = namesParts.slice(1).join(' ') || '';
-                const orderId = order.order_number || order.id;
-                const orderIdStr = String(orderId).substring(0, 8);
-                const amount = order.total ? String(order.total).includes('.') ? order.total : order.total.toFixed(2) : '0.00';
-                const paymentData = {
-                    merchant_id: process.env.PAYHERE_MERCHANT_ID || 'MOCK_MERCHANT',
-                    return_url: `${process.env.FRONTEND_URL}/payment-callback`,
-                    cancel_url: `${process.env.FRONTEND_URL}/checkout`,
-                    notify_url: `${process.env.API_URL}/api/payments/webhook`,
-                    order_id: orderId,
-                    items: `Order #${orderIdStr}`,
-                    currency: 'LKR',
-                    amount: amount,
-                    first_name: firstName,
-                    last_name: lastName,
-                    email: order.email || 'customer@example.com',
-                    phone: order.shipping_address?.phone || '',
-                    address: order.shipping_address?.address || '',
-                    city: order.shipping_address?.city || '',
-                    country: 'Sri Lanka',
-                    hash: 'mock_hash_for_testing',
-                };
-                console.log('[Mock Mode] Payment data created successfully', paymentData);
-                return res.json({
-                    success: true,
-                    paymentData,
-                    paymentUrl: `${process.env.FRONTEND_URL}/mock-payment`,
-                    isMockMode: true,
-                });
-            }
-            catch (mockError) {
-                console.error('[Mock Mode] Error creating mock payment data:', mockError);
-                return res.status(500).json({ message: 'Failed to create mock payment data', error: String(mockError) });
-            }
-        }
-        // PayHere credentials from environment
-        const merchant_id = process.env.PAYHERE_MERCHANT_ID || '';
-        const merchant_secret_encoded = process.env.PAYHERE_MERCHANT_SECRET || '';
-        // Decode the merchant secret from base64 (it's stored encoded for security)
-        const merchant_secret = Buffer.from(merchant_secret_encoded, 'base64').toString('utf-8');
-        if (!merchant_id || !merchant_secret) {
-            console.error('PayHere credentials not configured');
-            return res.status(500).json({ message: 'Payment gateway not configured' });
-        }
-        // Generate hash
-        const amount = order.total.toFixed(2);
-        const currency = 'LKR';
-        const order_id = order.order_number || order.id;
-        const hash = generatePayHereHash({
-            merchant_id,
-            order_id,
-            amount,
-            currency,
-            merchant_secret,
-        });
-        // Get user details for payment form
         const { data: user } = await supabase
             .from('website_users')
             .select('name, email, phone')
             .eq('id', req.user.id)
             .single();
-        // Return payment details for frontend to submit to PayHere
-        const paymentData = {
-            merchant_id,
-            return_url: `${process.env.FRONTEND_URL}/payment-callback`,
-            cancel_url: `${process.env.FRONTEND_URL}/checkout`,
-            notify_url: `${process.env.API_URL}/api/payments/webhook`,
-            order_id,
-            items: `Order #${order_id.substring(0, 8)}`,
-            currency,
-            amount,
-            first_name: order.shipping_address.fullName.split(' ')[0] || user?.name || 'Customer',
-            last_name: order.shipping_address.fullName.split(' ').slice(1).join(' ') || '',
-            email: user?.email || 'customer@example.com',
-            phone: order.shipping_address.phone || user?.phone || '',
-            address: order.shipping_address.address || '',
-            city: order.shipping_address.city || '',
-            country: 'Sri Lanka',
-            hash,
-        };
-        console.log('[PayHere Payment Data]', {
-            paymentData,
-            paymentUrl: process.env.PAYHERE_SANDBOX === 'true'
-                ? 'https://sandbox.payhere.lk/pay/checkout'
-                : 'https://www.payhere.lk/pay/checkout',
-        });
-        res.json({
-            success: true,
-            paymentData,
-            paymentUrl: process.env.PAYHERE_SANDBOX === 'true'
-                ? 'https://sandbox.payhere.lk/pay/checkout'
-                : 'https://www.payhere.lk/pay/checkout'
-        });
+        const fullName = order.shipping_address?.fullName || user?.name || 'Customer';
+        const amountCents = Math.round(Number(order.total) * 100);
+        const stripe = (0, stripe_1.getStripeClient)();
+        // Reuse the existing PaymentIntent if the user re-opens checkout (e.g.
+        // after a failed card) instead of creating a new one each time, so a
+        // retried payment still lands on the same order via payment_id.
+        let paymentIntent;
+        if (order.payment_id) {
+            try {
+                paymentIntent = await stripe.paymentIntents.retrieve(order.payment_id);
+                if (paymentIntent.status === 'succeeded' || paymentIntent.status === 'canceled') {
+                    paymentIntent = null;
+                }
+            }
+            catch {
+                paymentIntent = null;
+            }
+        }
+        if (!paymentIntent) {
+            paymentIntent = await stripe.paymentIntents.create({
+                amount: amountCents,
+                currency: 'lkr',
+                description: `Order #${order.order_number}`,
+                receipt_email: user?.email || order.email || undefined,
+                metadata: {
+                    order_id: order.id,
+                    order_number: order.order_number,
+                },
+                shipping: order.shipping_address
+                    ? {
+                        name: fullName,
+                        address: {
+                            line1: order.shipping_address.addressLine1 || order.shipping_address.address || '',
+                            line2: order.shipping_address.addressLine2 || undefined,
+                            city: order.shipping_address.city || '',
+                            postal_code: order.shipping_address.postalCode || undefined,
+                            country: order.shipping_address.country || 'LK',
+                        },
+                    }
+                    : undefined,
+            }, { idempotencyKey: `order-${order.id}` });
+            await supabase
+                .from('orders')
+                .update({ payment_id: paymentIntent.id, updated_at: new Date().toISOString() })
+                .eq('id', order.id);
+        }
+        res.json({ success: true, clientSecret: paymentIntent.client_secret });
     }
     catch (error) {
-        console.error('Create payment error:', error);
-        res.status(500).json({ message: 'Failed to create payment' });
+        console.error('Create payment intent error:', error);
+        res.status(500).json({ message: error?.message || 'Failed to initiate payment' });
     }
 }
-// PayHere webhook handler
+// Stripe webhook handler. Mounted with a raw-body parser (see index.ts) so
+// the signature can be verified against the exact bytes received. This is
+// the source of truth for marking an order paid - the frontend's own
+// confirmPayment() result is never trusted on its own, since a user could
+// close the tab before it resolves, or a 3DS redirect could complete
+// out-of-band.
 async function paymentWebhook(req, res) {
+    const stripe = (0, stripe_1.getStripeClient)();
+    let event;
     try {
-        console.log('PayHere webhook received:', req.body);
-        const { merchant_id, order_id, payhere_amount, payhere_currency, status_code, md5sig, payment_id, method, } = req.body;
-        // Validate webhook signature
-        const merchant_secret_encoded = process.env.PAYHERE_MERCHANT_SECRET || '';
-        const merchant_secret = Buffer.from(merchant_secret_encoded, 'base64').toString('utf-8');
-        const local_md5sig = crypto_1.default
-            .createHash('md5')
-            .update(`${merchant_id}${order_id}${payhere_amount}${payhere_currency}${status_code}${crypto_1.default.createHash('md5').update(merchant_secret).digest('hex').toUpperCase()}`)
-            .digest('hex')
-            .toUpperCase();
-        if (local_md5sig !== md5sig) {
-            console.error('Invalid PayHere webhook signature');
-            console.error('Expected sig:', local_md5sig);
-            console.error('Received sig:', md5sig);
-            return res.status(400).send('Invalid signature');
+        event = stripe.webhooks.constructEvent(req.body, req.headers['stripe-signature'], config_1.STRIPE_WEBHOOK_SECRET);
+    }
+    catch (err) {
+        console.error('Stripe webhook signature verification failed:', err);
+        return res.sendStatus(400);
+    }
+    try {
+        if (event.type !== 'payment_intent.succeeded' &&
+            event.type !== 'payment_intent.payment_failed' &&
+            event.type !== 'charge.refunded') {
+            return res.sendStatus(200);
         }
         const supabase = (0, db_1.getSupabaseClient)();
-        const { data: matchedOrder, error: matchedOrderError } = await supabase
-            .from('orders')
-            .select('*')
-            .or(`id.eq.${order_id},order_number.eq.${order_id}`)
-            .single();
+        if (event.type === 'charge.refunded') {
+            const charge = event.data.object;
+            if (!charge.payment_intent)
+                return res.sendStatus(200);
+            const { data: refundedOrder } = await supabase
+                .from('orders')
+                .select('*')
+                .eq('payment_id', charge.payment_intent)
+                .single();
+            if (!refundedOrder)
+                return res.sendStatus(200);
+            await supabase
+                .from('orders')
+                .update({ payment_status: 'refunded', updated_at: new Date().toISOString() })
+                .eq('id', refundedOrder.id);
+            return res.sendStatus(200);
+        }
+        const paymentIntent = event.data.object;
+        const orderId = paymentIntent.metadata?.order_id;
+        const orderNumber = paymentIntent.metadata?.order_number;
+        const { data: matchedOrder, error: matchedOrderError } = orderId
+            ? await supabase.from('orders').select('*').eq('id', orderId).single()
+            : await supabase.from('orders').select('*').eq('payment_id', paymentIntent.id).single();
         if (matchedOrderError || !matchedOrder) {
-            console.error('Order not found for payment webhook:', order_id);
-            return res.status(404).send('Order not found');
+            console.error('Order not found for Stripe webhook, payment_intent:', paymentIntent.id);
+            return res.sendStatus(200);
         }
-        // Update order based on status_code
-        // 2 = Success, 0 = Pending, -1 = Canceled, -2 = Failed, -3 = Chargedback
-        let payment_status;
-        let order_status;
-        switch (parseInt(status_code)) {
-            case 2:
-                payment_status = 'completed';
-                order_status = 'processing';
-                break;
-            case 0:
-                payment_status = 'pending';
-                order_status = 'pending';
-                break;
-            case -1:
-                payment_status = 'failed';
-                order_status = 'cancelled';
-                break;
-            case -2:
-                payment_status = 'failed';
-                order_status = 'cancelled';
-                break;
-            case -3:
-                payment_status = 'refunded';
-                order_status = 'cancelled';
-                break;
-            default:
-                payment_status = 'pending';
-                order_status = 'pending';
+        // The same event can be delivered more than once; make this safe to repeat.
+        if (matchedOrder.payment_status === 'completed' || matchedOrder.payment_status === 'failed') {
+            console.log(`Order ${orderNumber || matchedOrder.id} already ${matchedOrder.payment_status}; ignoring duplicate webhook`);
+            return res.sendStatus(200);
         }
-        const { error } = await supabase
+        const payment_status = event.type === 'payment_intent.succeeded' ? 'completed' : 'failed';
+        const order_status = event.type === 'payment_intent.succeeded' ? 'processing' : 'cancelled';
+        const { error: updateError } = await supabase
             .from('orders')
             .update({
             payment_status,
             order_status,
-            payment_id,
-            payment_method: method || 'card',
+            payment_id: paymentIntent.id,
+            payment_method: 'card',
             updated_at: new Date().toISOString(),
         })
             .eq('id', matchedOrder.id);
-        if (error) {
-            console.error('Failed to update order:', error);
-            return res.status(500).send('Failed to update order');
+        if (updateError) {
+            console.error('Failed to update order from webhook:', updateError);
+            return res.sendStatus(500);
         }
-        console.log(`Order ${order_id} updated: payment=${payment_status}, order=${order_status}`);
-        // Send notifications on successful payment
-        if (status_code === '2') {
+        console.log(`Order ${matchedOrder.order_number} updated: payment=${payment_status}, order=${order_status}`);
+        const { data: user } = await supabase
+            .from('website_users')
+            .select('email, name, phone')
+            .eq('id', matchedOrder.user_id)
+            .single();
+        const customerPhone = matchedOrder.shipping_address?.phone || user?.phone;
+        const customerName = user?.name || matchedOrder.shipping_address?.fullName || 'Customer';
+        if (event.type === 'payment_intent.succeeded') {
             try {
-                const order = matchedOrder;
-                if (order) {
-                    const { data: user } = await supabase
-                        .from('website_users')
-                        .select('email, name, phone')
-                        .eq('id', order.user_id)
-                        .single();
-                    // Send email notification
-                    if (user?.email) {
-                        const emailHtml = (0, email_1.getOrderStatusUpdateEmail)({
-                            orderNumber: order.order_number,
-                            customerName: user.name || order.shipping_address.fullName,
-                            status: 'processing'
-                        });
-                        await (0, email_1.sendEmail)({
-                            to: user.email,
-                            subject: `Payment Successful - Order ${order.order_number}`,
-                            html: emailHtml
-                        });
-                        console.log(`📧 Payment success email sent to ${user.email}`);
-                    }
-                    // Send SMS notification to customer
-                    const customerPhone = order.shipping_address?.phone || user?.phone;
-                    const customerName = user?.name || order.shipping_address?.fullName || 'Customer';
-                    if (customerPhone) {
-                        try {
-                            const smsResult = await (0, sms_1.sendOrderConfirmationSMS)(customerPhone, order.order_number, customerName);
-                            if (smsResult.success) {
-                                console.log(`✅ Order confirmation SMS sent to ${customerPhone}`);
-                            }
-                            else {
-                                console.warn(`⚠️ Order confirmation SMS failed: ${smsResult.message}`);
-                            }
-                        }
-                        catch (smsError) {
-                            console.error('Error sending order confirmation SMS:', smsError);
-                        }
-                    }
-                    // Send admin notification SMS
-                    try {
-                        const adminSmsResult = await (0, sms_1.sendAdminOrderNotificationSMS)(order.order_number, customerName, customerPhone || 'N/A', order.total);
-                        if (adminSmsResult.success) {
-                            console.log(`✅ Admin notification SMS sent`);
-                        }
-                        else {
-                            console.warn(`⚠️ Admin notification SMS failed: ${adminSmsResult.message}`);
-                        }
-                    }
-                    catch (adminSmsError) {
-                        console.error('Error sending admin SMS:', adminSmsError);
-                        // Don't fail if admin SMS fails
-                    }
+                if (user?.email) {
+                    const emailHtml = (0, email_1.getOrderStatusUpdateEmail)({
+                        orderNumber: matchedOrder.order_number,
+                        customerName,
+                        status: 'processing',
+                    });
+                    await (0, email_1.sendEmail)({
+                        to: user.email,
+                        subject: `Payment Successful - Order ${matchedOrder.order_number}`,
+                        html: emailHtml,
+                    });
+                }
+                if (customerPhone) {
+                    await (0, sms_1.sendOrderConfirmationSMS)(customerPhone, matchedOrder.order_number, customerName);
+                }
+                await (0, sms_1.sendAdminOrderNotificationSMS)(matchedOrder.order_number, customerName, customerPhone || 'N/A', matchedOrder.total);
+            }
+            catch (notificationError) {
+                console.error('Failed to send payment success notifications:', notificationError);
+            }
+        }
+        else {
+            try {
+                if (customerPhone) {
+                    await (0, sms_1.sendOrderCancelledSMS)(customerPhone, matchedOrder.order_number, customerName);
                 }
             }
             catch (notificationError) {
-                console.error('Failed to send payment notifications:', notificationError);
-                // Don't fail the webhook if notifications fail
+                console.error('Failed to send payment failure notification:', notificationError);
             }
         }
-        // Send cancellation SMS if payment failed
-        if (status_code === '-1' || status_code === '-2' || status_code === '-3') {
-            try {
-                const order = matchedOrder;
-                if (order) {
-                    const { data: user } = await supabase
-                        .from('website_users')
-                        .select('name, phone')
-                        .eq('id', order.user_id)
-                        .single();
-                    const customerPhone = order.shipping_address?.phone || user?.phone;
-                    const customerName = user?.name || order.shipping_address?.fullName || 'Customer';
-                    if (customerPhone) {
-                        try {
-                            await (0, sms_1.sendOrderCancelledSMS)(customerPhone, order.order_number, customerName);
-                            console.log(`✅ Order cancellation SMS sent to ${customerPhone}`);
-                        }
-                        catch (smsError) {
-                            console.error('Error sending cancellation SMS:', smsError);
-                        }
-                    }
-                }
-            }
-            catch (cancelError) {
-                console.error('Error handling order cancellation SMS:', cancelError);
-            }
-        }
-        res.status(200).send('OK');
+        res.sendStatus(200);
     }
     catch (error) {
-        console.error('Payment webhook error:', error);
-        res.status(500).send('Error processing webhook');
+        console.error('Stripe webhook error:', error);
+        res.sendStatus(500);
     }
 }

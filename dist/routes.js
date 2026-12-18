@@ -51,12 +51,34 @@ const eventRegCtrl = __importStar(require("./controllers/eventRegistrations"));
 const wlSystemCtrl = __importStar(require("./controllers/wlSystemSync"));
 const reviewsCtrl = __importStar(require("./controllers/reviews"));
 const galleryCtrl = __importStar(require("./controllers/gallery"));
+const mediaGalleriesCtrl = __importStar(require("./controllers/mediaGalleries"));
+const mediaPageSettingsCtrl = __importStar(require("./controllers/mediaPageSettings"));
+const heroCarouselCtrl = __importStar(require("./controllers/heroCarousel"));
+const facebookCtrl = __importStar(require("./controllers/facebook"));
+const liftsyncCtrl = __importStar(require("./controllers/liftsync"));
 const auth_1 = require("./middleware/auth");
+const rateLimit_1 = require("./middleware/rateLimit");
 const router = (0, express_1.Router)();
+// Throttle auth + payment endpoints to limit brute-force / abuse.
+const authLimiter = (0, rateLimit_1.rateLimit)({ windowMs: 15 * 60 * 1000, max: 30, message: 'Too many attempts, please try again later.' });
+const paymentLimiter = (0, rateLimit_1.rateLimit)({ windowMs: 15 * 60 * 1000, max: 30, key: (req) => req.user?.id || req.ip || 'unknown' });
+// Keyed by IP (not an authenticated user yet) - prevents brute-forcing
+// activation codes by guessing.
+const liftsyncActivateLimiter = (0, rateLimit_1.rateLimit)({ windowMs: 15 * 60 * 1000, max: 20, message: 'Too many attempts, please try again later.' });
 // Auth
-router.post('/api/auth/signup', authCtrl.signup);
-router.post('/api/auth/login', authCtrl.login);
-router.post('/api/auth/google/callback', authCtrl.googleCallback);
+router.post('/api/auth/signup', authLimiter, authCtrl.signup);
+router.post('/api/auth/login', authLimiter, authCtrl.login);
+router.post('/api/auth/google/callback', authLimiter, authCtrl.googleCallback);
+// LiftSync desktop app licensing (Google sign-in + activation code)
+router.post('/api/liftsync/auth/google', authLimiter, liftsyncCtrl.googleAuth);
+router.post('/api/liftsync/activate', liftsyncActivateLimiter, liftsyncCtrl.activate);
+router.post('/api/liftsync/renew', liftsyncActivateLimiter, liftsyncCtrl.renew);
+router.post('/api/liftsync/verify', liftsyncCtrl.verifyLicense);
+router.get('/api/liftsync/latest-release', liftsyncCtrl.getLatestRelease);
+router.get('/api/admin/liftsync/codes', auth_1.requireAdmin, liftsyncCtrl.adminListCodes);
+router.post('/api/admin/liftsync/codes', auth_1.requireAdmin, liftsyncCtrl.adminCreateCodes);
+router.patch('/api/admin/liftsync/codes/:id', auth_1.requireAdmin, liftsyncCtrl.adminUpdateCode);
+router.get('/api/admin/liftsync/users', auth_1.requireAdmin, liftsyncCtrl.adminListUsers);
 // Products (public reads, admin-only writes)
 router.get('/api/products', productsCtrl.listProducts);
 router.get('/api/products/search', productsCtrl.searchProducts);
@@ -164,9 +186,10 @@ router.get('/api/stats', statsCtrl.getStats);
 router.get('/api/admin/stats/shop', auth_1.requireAdmin, statsCtrl.getShopStats);
 // Uploads (authenticated users can upload images)
 router.post('/api/uploads', auth_1.requireAuth, uploadsCtrl.uploadMiddleware, uploadsCtrl.uploadHandler);
-// Payments (authenticated users can create, webhook is public)
-router.post('/api/payments/create', auth_1.requireAuth, paymentsCtrl.createPayment);
-router.post('/api/payments/webhook', paymentsCtrl.paymentWebhook);
+// Payments (authenticated users can create; the webhook is mounted directly
+// on the app in index.ts, ahead of express.json(), so it gets the raw body
+// its signature verification needs)
+router.post('/api/payments/create-intent', auth_1.requireAuth, paymentLimiter, paymentsCtrl.createPaymentIntent);
 // Profile (authenticated users only)
 router.get('/api/profile', auth_1.requireAuth, profileCtrl.getProfile);
 router.put('/api/profile', auth_1.requireAuth, profileCtrl.updateProfile);
@@ -204,14 +227,14 @@ router.put('/api/programs/progress', auth_1.requireAuth, programsCtrl.updateProg
 router.post('/api/programs/cancel', auth_1.requireAuth, programsCtrl.cancelEnrollment);
 // Chat (proxies to Python AI service)
 router.post('/api/chat', chatCtrl.handleChat);
-// WL-System Integration (webhooks from WL-System - no auth required for incoming webhooks)
-router.post('/api/wl-system/sync/competition', wlSystemCtrl.syncCompetitionFromWLSystem);
-router.patch('/api/wl-system/sync/competition/:wlCompetitionId/status', wlSystemCtrl.updateCompetitionStatus);
-router.post('/api/wl-system/sync/results/live', wlSystemCtrl.receiveLiveResults);
-router.post('/api/wl-system/sync/results/final', wlSystemCtrl.receiveFinalResults);
-router.post('/api/wl-system/sync/live-state', wlSystemCtrl.updateLiveCompetitionState);
-router.post('/api/wl-system/sync/athlete-status', wlSystemCtrl.receiveAthleteStatusUpdate);
-router.post('/api/wl-system/sync/sessions', wlSystemCtrl.syncCompetitionSessions);
+// WL-System Integration (inbound webhooks from WL-System - authenticated via shared SYNC_API_KEY)
+router.post('/api/wl-system/sync/competition', auth_1.requireSyncKey, wlSystemCtrl.syncCompetitionFromWLSystem);
+router.patch('/api/wl-system/sync/competition/:wlCompetitionId/status', auth_1.requireSyncKey, wlSystemCtrl.updateCompetitionStatus);
+router.post('/api/wl-system/sync/results/live', auth_1.requireSyncKey, wlSystemCtrl.receiveLiveResults);
+router.post('/api/wl-system/sync/results/final', auth_1.requireSyncKey, wlSystemCtrl.receiveFinalResults);
+router.post('/api/wl-system/sync/live-state', auth_1.requireSyncKey, wlSystemCtrl.updateLiveCompetitionState);
+router.post('/api/wl-system/sync/athlete-status', auth_1.requireSyncKey, wlSystemCtrl.receiveAthleteStatusUpdate);
+router.post('/api/wl-system/sync/sessions', auth_1.requireSyncKey, wlSystemCtrl.syncCompetitionSessions);
 // WL-System Integration (outgoing sync from website - admin only)
 router.post('/api/wl-system/sync/registrations', auth_1.requireAdmin, wlSystemCtrl.syncRegistrationsToWLSystem);
 // WL-System Query Endpoints (public/authenticated)
@@ -225,4 +248,34 @@ router.post('/api/gallery', auth_1.requireAdmin, galleryCtrl.createGalleryImage)
 router.put('/api/gallery/:id', auth_1.requireAdmin, galleryCtrl.updateGalleryImage);
 router.delete('/api/gallery/:id', auth_1.requireAdmin, galleryCtrl.deleteGalleryImage);
 router.post('/api/gallery/reorder', auth_1.requireAdmin, galleryCtrl.reorderGalleryImages);
+// Media section galleries (nav tabs -> external link + multiple captions)
+router.get('/api/media-galleries', mediaGalleriesCtrl.listPublicGalleries);
+router.get('/api/admin/media-galleries', auth_1.requireAdmin, mediaGalleriesCtrl.listAdminGalleries);
+router.post('/api/admin/media-galleries', auth_1.requireAdmin, mediaGalleriesCtrl.createGallery);
+router.put('/api/admin/media-galleries/:id', auth_1.requireAdmin, mediaGalleriesCtrl.updateGallery);
+router.delete('/api/admin/media-galleries/:id', auth_1.requireAdmin, mediaGalleriesCtrl.deleteGallery);
+router.post('/api/admin/media-galleries/reorder', auth_1.requireAdmin, mediaGalleriesCtrl.reorderGalleries);
+// Media page card cover photos (singleton settings row)
+router.get('/api/media-page-settings', mediaPageSettingsCtrl.getMediaPageSettings);
+router.put('/api/admin/media-page-settings', auth_1.requireAdmin, mediaPageSettingsCtrl.updateMediaPageSettings);
+// Hero Carousel (public read of active slides, admin-only writes)
+router.get('/api/hero-carousel', heroCarouselCtrl.listHeroSlides);
+router.post('/api/hero-carousel', auth_1.requireAdmin, heroCarouselCtrl.heroUploadMiddleware, heroCarouselCtrl.createHeroSlide);
+router.patch('/api/hero-carousel/:id', auth_1.requireAdmin, heroCarouselCtrl.updateHeroSlide);
+router.delete('/api/hero-carousel/:id', auth_1.requireAdmin, heroCarouselCtrl.deleteHeroSlide);
+router.post('/api/hero-carousel/reorder', auth_1.requireAdmin, heroCarouselCtrl.reorderHeroSlides);
+router.patch('/api/hero-carousel/:id/active', auth_1.requireAdmin, heroCarouselCtrl.toggleHeroSlide);
+// Facebook webhook verification (the POST handler is mounted directly in
+// index.ts ahead of express.json(), since it needs the raw request body).
+router.get('/api/facebook/webhook', facebookCtrl.verifyWebhook);
+// Facebook Integration admin (connection status, manual sync, article queue)
+router.get('/api/admin/facebook/status', auth_1.requireAdmin, facebookCtrl.getStatus);
+router.post('/api/admin/facebook/sync-now', auth_1.requireAdmin, facebookCtrl.triggerSync);
+router.get('/api/admin/facebook/articles', auth_1.requireAdmin, facebookCtrl.listAdminArticles);
+router.patch('/api/admin/facebook/articles/:id', auth_1.requireAdmin, facebookCtrl.updateAdminArticle);
+router.delete('/api/admin/facebook/articles/:id', auth_1.requireAdmin, facebookCtrl.deleteAdminArticle);
+// Articles (public reads of published Facebook-sourced stories)
+router.get('/api/articles', facebookCtrl.listPublicArticles);
+router.get('/api/articles/:slug', facebookCtrl.getPublicArticleBySlug);
+router.get('/api/articles/:slug/related', facebookCtrl.getRelatedArticles);
 exports.default = router;

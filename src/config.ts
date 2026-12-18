@@ -40,11 +40,12 @@ export const LIFTSYNC_LICENSE_PRIVATE_KEY = (process.env.LIFTSYNC_LICENSE_PRIVAT
 // Must match SYNC_API_KEY configured on the WL-System backend.
 export const SYNC_API_KEY = process.env.SYNC_API_KEY || ''
 
-// Payments.lk payment gateway (https://payments.lk)
-export const PAYMENTS_LK_SECRET_KEY = process.env.PAYMENTS_LK_SECRET_KEY || ''
-// Signing secret for the /api/payments/webhook endpoint, from the dashboard
-// under Developers > Webhooks once that URL is registered there.
-export const PAYMENTS_LK_WEBHOOK_SECRET = process.env.PAYMENTS_LK_WEBHOOK_SECRET || ''
+// Stripe payment gateway (https://dashboard.stripe.com)
+export const STRIPE_SECRET_KEY = process.env.STRIPE_SECRET_KEY || ''
+// Signing secret for the /api/payments/webhook endpoint - from the dashboard
+// under Developers > Webhooks once that URL is registered there, or from
+// `stripe listen` output when testing locally.
+export const STRIPE_WEBHOOK_SECRET = process.env.STRIPE_WEBHOOK_SECRET || ''
 
 // Meta Graph API / Facebook Page sync. All optional until the admin finishes
 // Meta Developer App setup; sync/webhook code must degrade gracefully (clear
