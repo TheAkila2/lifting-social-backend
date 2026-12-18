@@ -37,7 +37,10 @@ function formatPhoneNumberForTextLK(phone) {
     return cleaned;
 }
 /**
- * Send SMS via Text.lk HTTP API
+ * Send SMS via Text.lk's v3 REST API (Bearer-token auth). The older
+ * /api/http/send_sms.php HTTP API (session_id query param) this used to call
+ * is what was 404ing - TEXTLK_API_KEY is a v3-style "id|token" Sanctum
+ * token, which that legacy endpoint was never built to accept.
  */
 async function sendSmsViaHttp(phone, message, senderId) {
     try {
@@ -49,40 +52,42 @@ async function sendSmsViaHttp(phone, message, senderId) {
                 message: 'SMS service not configured - missing API key'
             };
         }
-        const endpoint = `${process.env.TEXTLK_API_BASE || 'https://app.text.lk/api/http'}/send_sms.php`;
-        const params = new URLSearchParams({
-            session_id: apiKey,
-            to: phone,
-            message: message,
-            from: senderId
-        });
+        const endpoint = `${process.env.TEXTLK_API_BASE_V3 || 'https://app.text.lk/api/v3'}/sms/send`;
         const response = await fetch(endpoint, {
             method: 'POST',
             headers: {
-                'Content-Type': 'application/x-www-form-urlencoded'
+                Authorization: `Bearer ${apiKey}`,
+                'Content-Type': 'application/json',
+                Accept: 'application/json',
             },
-            body: params.toString()
+            body: JSON.stringify({
+                recipient: phone,
+                sender_id: senderId,
+                type: 'plain',
+                message,
+            }),
         });
-        const responseText = await response.text();
-        // Text.lk HTTP API returns "1" for success
-        if (response.ok && responseText.trim() === '1') {
-            console.log(`✅ SMS sent via HTTP API to ${phone}`);
+        const data = await response.json().catch(() => null);
+        if (response.ok && data?.status === 'success') {
+            console.log(`✅ SMS sent via Text.lk v3 API to ${phone} (uid: ${data.data?.uid})`);
             return {
                 success: true,
                 message: 'SMS sent successfully',
-                details: { response: responseText }
+                messageId: data.data?.uid,
+                details: data,
             };
         }
         else {
-            console.error('❌ HTTP SMS sending failed:', responseText);
+            console.error('❌ Text.lk v3 SMS sending failed:', data || response.statusText);
             return {
                 success: false,
-                message: `SMS failed: ${responseText}`
+                message: `SMS failed: ${data?.message || response.statusText}`,
+                details: data,
             };
         }
     }
     catch (error) {
-        console.error('❌ Error sending SMS via HTTP:', error);
+        console.error('❌ Error sending SMS via Text.lk v3 API:', error);
         return {
             success: false,
             message: `SMS error: ${error instanceof Error ? error.message : 'Unknown error'}`
