@@ -305,6 +305,55 @@ export async function adminUpdateCode(req: AuthRequest, res: Response) {
   }
 }
 
+// --- Public: latest desktop app build ---------------------------------------
+//
+// Reads directly from the public TheAkila2/WL-System GitHub Releases API -
+// publishing a new version is just `gh release create vX.Y.Z dist/*.dmg
+// dist/*.exe`, no upload path through this backend (which is Vercel-hosted
+// and has a ~4.5MB request body limit, far too small for an installer).
+// Cached briefly in-memory since GitHub's unauthenticated API is rate
+// limited per-IP and this backend's IP is shared across all visitors.
+const GITHUB_REPO = 'TheAkila2/WL-System'
+let releaseCache: { data: any; fetchedAt: number } | null = null
+const RELEASE_CACHE_TTL_MS = 5 * 60 * 1000
+
+export async function getLatestRelease(req: Request, res: Response) {
+  try {
+    if (releaseCache && Date.now() - releaseCache.fetchedAt < RELEASE_CACHE_TTL_MS) {
+      return res.json(releaseCache.data)
+    }
+
+    const { data } = await axios.get(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`, {
+      headers: { Accept: 'application/vnd.github+json' },
+    })
+
+    const findAsset = (ext: string) =>
+      (data.assets || []).find((a: any) => a.name?.toLowerCase().endsWith(ext))
+
+    const dmg = findAsset('.dmg')
+    const exe = findAsset('.exe')
+
+    const result = {
+      version: data.tag_name,
+      publishedAt: data.published_at,
+      notes: data.body || '',
+      mac: dmg ? { url: dmg.browser_download_url, size: dmg.size, name: dmg.name } : null,
+      windows: exe ? { url: exe.browser_download_url, size: exe.size, name: exe.name } : null,
+    }
+
+    releaseCache = { data: result, fetchedAt: Date.now() }
+    res.json(result)
+  } catch (err: any) {
+    // No releases published yet (GitHub 404s "latest" when a repo has none)
+    // isn't a server error - treat it as "nothing to download yet".
+    if (err?.response?.status === 404) {
+      return res.json({ version: null, notes: '', mac: null, windows: null })
+    }
+    console.error('Failed to fetch latest LiftSync release:', err.message)
+    res.status(502).json({ message: 'Could not reach GitHub releases' })
+  }
+}
+
 // --- Admin: app users -------------------------------------------------------
 export async function adminListUsers(req: AuthRequest, res: Response) {
   try {
