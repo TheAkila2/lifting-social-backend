@@ -40,7 +40,7 @@ async function main() {
       'https://theliftingsocial.com',
       // The standalone LiftSync marketing/download site (apps/website),
       // separate Vercel project from the main site.
-      'https://liftsync.vercel.app',
+      'https://liftsync.theliftingsocial.com',
       // The LiftSync desktop app's renderer is served by its own local
       // Express server on this fixed port (apps/desktop/src/server/config),
       // so requests to /api/liftsync/* genuinely originate from this origin
