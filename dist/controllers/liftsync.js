@@ -8,6 +8,7 @@ exports.activate = activate;
 exports.renew = renew;
 exports.verifyLicense = verifyLicense;
 exports.adminListCodes = adminListCodes;
+exports.generateSelfServeCode = generateSelfServeCode;
 exports.adminCreateCodes = adminCreateCodes;
 exports.adminUpdateCode = adminUpdateCode;
 exports.getLatestRelease = getLatestRelease;
@@ -249,6 +250,48 @@ async function adminListCodes(req, res) {
         if (error)
             throw error;
         res.json(data || []);
+    }
+    catch (err) {
+        console.error(err);
+        res.status(500).json({ message: 'Server error' });
+    }
+}
+// --- Self-serve: any signed-in LiftingSocial website user can generate
+// their own time-boxed activation code, no admin involvement. Renewable
+// with no limit - reuses their existing active self-serve code if they
+// already have one that hasn't expired yet, otherwise mints a fresh one,
+// so repeated calls don't pile up duplicate rows per account.
+const SELF_SERVE_VALIDITY_DAYS = 10;
+async function generateSelfServeCode(req, res) {
+    try {
+        const supabase = (0, db_1.getSupabaseClient)();
+        const { data: existing } = await supabase
+            .from('liftsync_activation_codes')
+            .select('*')
+            .eq('created_by', req.user.id)
+            .eq('source', 'self_serve')
+            .eq('status', 'active')
+            .order('created_at', { ascending: false })
+            .limit(1)
+            .single();
+        if (existing && new Date(existing.expires_at) > new Date()) {
+            return res.json(existing);
+        }
+        const expiresAt = new Date(Date.now() + SELF_SERVE_VALIDITY_DAYS * 24 * 60 * 60 * 1000).toISOString();
+        const { data, error } = await supabase
+            .from('liftsync_activation_codes')
+            .insert({
+            code: (0, license_1.generateActivationCode)(),
+            expires_at: expiresAt,
+            note: `Self-serve trial - ${req.user.email}`,
+            created_by: req.user.id,
+            source: 'self_serve',
+        })
+            .select()
+            .single();
+        if (error)
+            throw error;
+        res.status(201).json(data);
     }
     catch (err) {
         console.error(err);

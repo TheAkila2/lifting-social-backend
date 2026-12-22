@@ -75,6 +75,7 @@ router.post('/api/liftsync/activate', liftsyncActivateLimiter, liftsyncCtrl.acti
 router.post('/api/liftsync/renew', liftsyncActivateLimiter, liftsyncCtrl.renew);
 router.post('/api/liftsync/verify', liftsyncCtrl.verifyLicense);
 router.get('/api/liftsync/latest-release', liftsyncCtrl.getLatestRelease);
+router.post('/api/liftsync/self-serve/generate-code', auth_1.requireAuth, liftsyncActivateLimiter, liftsyncCtrl.generateSelfServeCode);
 router.get('/api/admin/liftsync/codes', auth_1.requireAdmin, liftsyncCtrl.adminListCodes);
 router.post('/api/admin/liftsync/codes', auth_1.requireAdmin, liftsyncCtrl.adminCreateCodes);
 router.patch('/api/admin/liftsync/codes/:id', auth_1.requireAdmin, liftsyncCtrl.adminUpdateCode);
