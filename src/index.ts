@@ -7,6 +7,7 @@ import { testConnection } from './utils/db'
 import { startRSSCronJob, startFacebookSyncCronJob } from './services/cron'
 import { initializeWebSocket } from './services/websocket'
 import { paymentWebhook } from './controllers/payments'
+import { payhereNotify } from './controllers/payhere'
 import { handleWebhook as facebookWebhook } from './controllers/facebook'
 
 async function main() {
@@ -69,6 +70,11 @@ async function main() {
   // Facebook webhook: Meta signs the exact raw bytes with X-Hub-Signature-256,
   // so this must also be mounted ahead of the global JSON body parser.
   app.post('/api/facebook/webhook', express.raw({ type: 'application/json' }), facebookWebhook)
+  // PayHere IPN: posted as application/x-www-form-urlencoded, not JSON - its
+  // signature is computed over discrete field values (not raw bytes), so a
+  // normal parsed body is fine, just needs its own urlencoded parser since
+  // there's no global one for the rest of the app.
+  app.post('/api/payments/payhere/notify', express.urlencoded({ extended: true }), payhereNotify)
 
   app.use(express.json())
 

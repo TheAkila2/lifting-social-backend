@@ -40,6 +40,8 @@ const bundlesCtrl = __importStar(require("./controllers/bundles"));
 const bundleProductsCtrl = __importStar(require("./controllers/bundleProducts"));
 const uploadsCtrl = __importStar(require("./controllers/uploads"));
 const paymentsCtrl = __importStar(require("./controllers/payments"));
+const payhereCtrl = __importStar(require("./controllers/payhere"));
+const appSettingsCtrl = __importStar(require("./controllers/appSettings"));
 const eventsCtrl = __importStar(require("./controllers/events"));
 const coachesCtrl = __importStar(require("./controllers/coaches"));
 const statsCtrl = __importStar(require("./controllers/stats"));
@@ -191,6 +193,12 @@ router.post('/api/uploads', auth_1.requireAuth, uploadsCtrl.uploadMiddleware, up
 // on the app in index.ts, ahead of express.json(), so it gets the raw body
 // its signature verification needs)
 router.post('/api/payments/create-intent', auth_1.requireAuth, paymentLimiter, paymentsCtrl.createPaymentIntent);
+router.post('/api/payments/payhere/checkout', auth_1.requireAuth, paymentLimiter, payhereCtrl.createPayHereCheckout);
+// Note: POST /api/payments/payhere/notify (the IPN webhook) is mounted
+// directly in index.ts, ahead of express.json(), since it needs its own
+// urlencoded body parser instead of JSON - see the comment there.
+router.get('/api/settings/payment-gateway', appSettingsCtrl.getPaymentGateway);
+router.put('/api/admin/settings/payment-gateway', auth_1.requireAdmin, appSettingsCtrl.updatePaymentGateway);
 // Profile (authenticated users only)
 router.get('/api/profile', auth_1.requireAuth, profileCtrl.getProfile);
 router.put('/api/profile', auth_1.requireAuth, profileCtrl.updateProfile);

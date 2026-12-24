@@ -47,6 +47,14 @@ export const STRIPE_SECRET_KEY = process.env.STRIPE_SECRET_KEY || ''
 // `stripe listen` output when testing locally.
 export const STRIPE_WEBHOOK_SECRET = process.env.STRIPE_WEBHOOK_SECRET || ''
 
+// PayHere payment gateway (https://www.payhere.lk) - Sri Lanka-focused
+// alternative to Stripe, hosted-checkout redirect + MD5-signed IPN webhook,
+// no SDK. Admin picks which of Stripe/PayHere is active via app_settings.
+export const PAYHERE_MERCHANT_ID = process.env.PAYHERE_MERCHANT_ID || ''
+export const PAYHERE_MERCHANT_SECRET = process.env.PAYHERE_MERCHANT_SECRET || ''
+// 'sandbox' or 'live' - controls which PayHere checkout host is used.
+export const PAYHERE_MODE = process.env.PAYHERE_MODE || 'sandbox'
+
 // Meta Graph API / Facebook Page sync. All optional until the admin finishes
 // Meta Developer App setup; sync/webhook code must degrade gracefully (clear
 // "not configured" status) rather than throw when these are empty.

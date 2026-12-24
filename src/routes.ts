@@ -5,6 +5,8 @@ import * as bundlesCtrl from './controllers/bundles'
 import * as bundleProductsCtrl from './controllers/bundleProducts'
 import * as uploadsCtrl from './controllers/uploads'
 import * as paymentsCtrl from './controllers/payments'
+import * as payhereCtrl from './controllers/payhere'
+import * as appSettingsCtrl from './controllers/appSettings'
 import * as eventsCtrl from './controllers/events'
 import * as coachesCtrl from './controllers/coaches'
 import * as statsCtrl from './controllers/stats'
@@ -177,6 +179,13 @@ router.post('/api/uploads', requireAuth, uploadsCtrl.uploadMiddleware, uploadsCt
 // on the app in index.ts, ahead of express.json(), so it gets the raw body
 // its signature verification needs)
 router.post('/api/payments/create-intent', requireAuth, paymentLimiter, paymentsCtrl.createPaymentIntent)
+router.post('/api/payments/payhere/checkout', requireAuth, paymentLimiter, payhereCtrl.createPayHereCheckout)
+// Note: POST /api/payments/payhere/notify (the IPN webhook) is mounted
+// directly in index.ts, ahead of express.json(), since it needs its own
+// urlencoded body parser instead of JSON - see the comment there.
+
+router.get('/api/settings/payment-gateway', appSettingsCtrl.getPaymentGateway)
+router.put('/api/admin/settings/payment-gateway', requireAdmin, appSettingsCtrl.updatePaymentGateway)
 
 // Profile (authenticated users only)
 router.get('/api/profile', requireAuth, profileCtrl.getProfile)

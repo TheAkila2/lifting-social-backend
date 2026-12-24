@@ -12,6 +12,7 @@ const db_1 = require("./utils/db");
 const cron_1 = require("./services/cron");
 const websocket_1 = require("./services/websocket");
 const payments_1 = require("./controllers/payments");
+const payhere_1 = require("./controllers/payhere");
 const facebook_1 = require("./controllers/facebook");
 async function main() {
     try {
@@ -68,6 +69,11 @@ async function main() {
     // Facebook webhook: Meta signs the exact raw bytes with X-Hub-Signature-256,
     // so this must also be mounted ahead of the global JSON body parser.
     app.post('/api/facebook/webhook', express_1.default.raw({ type: 'application/json' }), facebook_1.handleWebhook);
+    // PayHere IPN: posted as application/x-www-form-urlencoded, not JSON - its
+    // signature is computed over discrete field values (not raw bytes), so a
+    // normal parsed body is fine, just needs its own urlencoded parser since
+    // there's no global one for the rest of the app.
+    app.post('/api/payments/payhere/notify', express_1.default.urlencoded({ extended: true }), payhere_1.payhereNotify);
     app.use(express_1.default.json());
     // Request logging middleware
     app.use((req, res, next) => {

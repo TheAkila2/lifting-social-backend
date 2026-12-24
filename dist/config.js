@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.FACEBOOK_WEBHOOK_VERIFY_TOKEN = exports.META_GRAPH_API_VERSION = exports.FACEBOOK_PAGE_ACCESS_TOKEN = exports.FACEBOOK_PAGE_ID = exports.META_APP_SECRET = exports.META_APP_ID = exports.STRIPE_WEBHOOK_SECRET = exports.STRIPE_SECRET_KEY = exports.SYNC_API_KEY = exports.LIFTSYNC_LICENSE_PRIVATE_KEY = exports.LIFTSYNC_GOOGLE_CLIENT_SECRET = exports.LIFTSYNC_GOOGLE_CLIENT_ID = exports.GOOGLE_CLIENT_SECRET = exports.GOOGLE_CLIENT_ID = exports.CLOUDINARY_API_SECRET = exports.CLOUDINARY_API_KEY = exports.CLOUDINARY_CLOUD_NAME = exports.PORT = exports.JWT_SECRET = exports.SUPABASE_KEY = exports.SUPABASE_URL = void 0;
+exports.FACEBOOK_WEBHOOK_VERIFY_TOKEN = exports.META_GRAPH_API_VERSION = exports.FACEBOOK_PAGE_ACCESS_TOKEN = exports.FACEBOOK_PAGE_ID = exports.META_APP_SECRET = exports.META_APP_ID = exports.PAYHERE_MODE = exports.PAYHERE_MERCHANT_SECRET = exports.PAYHERE_MERCHANT_ID = exports.STRIPE_WEBHOOK_SECRET = exports.STRIPE_SECRET_KEY = exports.SYNC_API_KEY = exports.LIFTSYNC_LICENSE_PRIVATE_KEY = exports.LIFTSYNC_GOOGLE_CLIENT_SECRET = exports.LIFTSYNC_GOOGLE_CLIENT_ID = exports.GOOGLE_CLIENT_SECRET = exports.GOOGLE_CLIENT_ID = exports.CLOUDINARY_API_SECRET = exports.CLOUDINARY_API_KEY = exports.CLOUDINARY_CLOUD_NAME = exports.PORT = exports.JWT_SECRET = exports.SUPABASE_KEY = exports.SUPABASE_URL = void 0;
 const dotenv_1 = __importDefault(require("dotenv"));
 const path_1 = __importDefault(require("path"));
 // Load .env file from the project root
@@ -49,6 +49,13 @@ exports.STRIPE_SECRET_KEY = process.env.STRIPE_SECRET_KEY || '';
 // under Developers > Webhooks once that URL is registered there, or from
 // `stripe listen` output when testing locally.
 exports.STRIPE_WEBHOOK_SECRET = process.env.STRIPE_WEBHOOK_SECRET || '';
+// PayHere payment gateway (https://www.payhere.lk) - Sri Lanka-focused
+// alternative to Stripe, hosted-checkout redirect + MD5-signed IPN webhook,
+// no SDK. Admin picks which of Stripe/PayHere is active via app_settings.
+exports.PAYHERE_MERCHANT_ID = process.env.PAYHERE_MERCHANT_ID || '';
+exports.PAYHERE_MERCHANT_SECRET = process.env.PAYHERE_MERCHANT_SECRET || '';
+// 'sandbox' or 'live' - controls which PayHere checkout host is used.
+exports.PAYHERE_MODE = process.env.PAYHERE_MODE || 'sandbox';
 // Meta Graph API / Facebook Page sync. All optional until the admin finishes
 // Meta Developer App setup; sync/webhook code must degrade gracefully (clear
 // "not configured" status) rather than throw when these are empty.
