@@ -39,6 +39,7 @@ async function main() {
       'http://localhost:4173',
       'https://www.theliftingsocial.com',
       'https://theliftingsocial.com',
+      'https://store.theliftingsocial.com',
       // The standalone LiftSync marketing/download site (apps/website),
       // separate Vercel project from the main site.
       'https://liftsync.theliftingsocial.com',
