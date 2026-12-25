@@ -203,6 +203,7 @@ router.post('/api/orders/:id/reorder', requireAuth, ordersCtrl.reorder)
 router.post('/api/orders/:id/cancel', requireAuth, ordersCtrl.cancelOrder)
 
 // Reviews (public reads, authenticated writes)
+router.get('/api/reviews/top', reviewsCtrl.getTopReviews)
 router.get('/api/reviews/product/:productId', reviewsCtrl.getProductReviews)
 router.get('/api/reviews/product/:productId/stats', reviewsCtrl.getProductReviewStats)
 router.post('/api/reviews', requireAuth, reviewsCtrl.createReview)

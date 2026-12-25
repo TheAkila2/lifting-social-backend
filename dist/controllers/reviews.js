@@ -1,5 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.getTopReviews = getTopReviews;
 exports.getProductReviews = getProductReviews;
 exports.getProductReviewStats = getProductReviewStats;
 exports.createReview = createReview;
@@ -11,6 +12,51 @@ exports.adminDeleteReview = adminDeleteReview;
 exports.getReviewStats = getReviewStats;
 const supabase_1 = require("../lib/supabase");
 const db_1 = require("../utils/db");
+/**
+ * Public: get the highest-rated recent reviews across all products, for a
+ * homepage testimonials strip. Joins in the product name/image so the strip
+ * can show what was actually reviewed.
+ */
+async function getTopReviews(req, res) {
+    try {
+        const limit = Math.min(Math.max(Number(req.query.limit) || 8, 1), 20);
+        const { data: reviews, error } = await supabase_1.supabase
+            .from('reviews')
+            .select('*')
+            .gte('rating', 4)
+            .order('created_at', { ascending: false })
+            .limit(limit * 3); // over-fetch, then trim after joining/dedup below
+        if (error) {
+            console.error('Error fetching top reviews:', error);
+            return res.status(500).json({ error: 'Failed to fetch reviews' });
+        }
+        if (!reviews || reviews.length === 0) {
+            return res.json([]);
+        }
+        const supabaseClient = (0, db_1.getSupabaseClient)();
+        const userIds = [...new Set(reviews.map((r) => r.user_id))];
+        const productIds = [...new Set(reviews.map((r) => r.product_id))];
+        const [{ data: users }, { data: products }] = await Promise.all([
+            supabase_1.supabase.from('website_users').select('id, full_name, email').in('id', userIds),
+            supabaseClient.from('products').select('id, name, image').in('id', productIds),
+        ]);
+        const usersById = Object.fromEntries((users || []).map((u) => [u.id, u]));
+        const productsById = Object.fromEntries((products || []).map((p) => [p.id, p]));
+        const enriched = reviews
+            .filter((r) => r.comment && r.comment.trim().length > 0)
+            .slice(0, limit)
+            .map((r) => ({
+            ...r,
+            users: usersById[r.user_id] || { id: r.user_id, full_name: 'Anonymous', email: '' },
+            product: productsById[r.product_id] || null,
+        }));
+        res.json(enriched);
+    }
+    catch (error) {
+        console.error('Error in getTopReviews:', error);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+}
 /**
  * Get all reviews for a specific product with user information
  */

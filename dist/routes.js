@@ -213,6 +213,7 @@ router.get('/api/orders/:id', auth_1.requireAuth, ordersCtrl.getOrder);
 router.post('/api/orders/:id/reorder', auth_1.requireAuth, ordersCtrl.reorder);
 router.post('/api/orders/:id/cancel', auth_1.requireAuth, ordersCtrl.cancelOrder);
 // Reviews (public reads, authenticated writes)
+router.get('/api/reviews/top', reviewsCtrl.getTopReviews);
 router.get('/api/reviews/product/:productId', reviewsCtrl.getProductReviews);
 router.get('/api/reviews/product/:productId/stats', reviewsCtrl.getProductReviewStats);
 router.post('/api/reviews', auth_1.requireAuth, reviewsCtrl.createReview);
