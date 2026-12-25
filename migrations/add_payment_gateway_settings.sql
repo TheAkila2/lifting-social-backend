@@ -17,3 +17,7 @@ ALTER TABLE app_settings DISABLE ROW LEVEL SECURITY;
 -- whatever app_settings.active_payment_gateway is set to later - so past
 -- orders stay accurate even after the admin switches the active gateway.
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_gateway TEXT CHECK (payment_gateway IN ('stripe', 'payhere'));
+
+-- Internal admin note on an order (e.g. "called customer, redelivering" or
+-- "duplicate, verify before refund") - never shown to the customer.
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS admin_note TEXT;

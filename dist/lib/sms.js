@@ -5,7 +5,6 @@
  */
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.sendOrderConfirmationSMS = sendOrderConfirmationSMS;
-exports.sendPaymentConfirmationSMS = sendPaymentConfirmationSMS;
 exports.sendAdminOrderNotificationSMS = sendAdminOrderNotificationSMS;
 exports.sendDeliveryUpdateSMS = sendDeliveryUpdateSMS;
 exports.sendOrderCancelledSMS = sendOrderCancelledSMS;
@@ -151,16 +150,6 @@ async function sendOrderConfirmationSMS(phone, orderNumber, customerName) {
     const firstName = customerName.split(' ')[0];
     const message = `Order Confirmed! Hi ${firstName}, your Lifting Social order #${orderNumber.slice(-8)} is confirmed. We'll notify you when it ships. Thanks!`;
     console.log(`[SMS] Order Confirmation - Order: ${orderNumber}, Customer: ${customerName}`);
-    return await sendSMS(phone, message, senderId);
-}
-/**
- * Send payment confirmation SMS to customer
- */
-async function sendPaymentConfirmationSMS(phone, orderNumber, customerName, amount) {
-    const senderId = process.env.TEXTLK_SENDER_ID || 'LiftSocial';
-    const firstName = customerName.split(' ')[0];
-    const message = `Payment Confirmed! Hi ${firstName}, we received your Lifting Social payment of LKR ${amount} for order #${orderNumber.slice(-8)}. Thank you!`;
-    console.log(`[SMS] Payment Confirmation - Order: ${orderNumber}, Amount: LKR ${amount}`);
     return await sendSMS(phone, message, senderId);
 }
 /**

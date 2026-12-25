@@ -222,6 +222,7 @@ router.get('/api/reviews/check/:productId', reviewsCtrl.checkUserReview);
 // Orders (admin)
 router.get('/api/admin/orders', auth_1.requireAdmin, ordersCtrl.getAllOrders);
 router.put('/api/admin/orders/:id/status', auth_1.requireAdmin, ordersCtrl.updateOrderStatus);
+router.post('/api/admin/orders/:id/resend-notification', auth_1.requireAdmin, ordersCtrl.resendOrderNotification);
 router.delete('/api/admin/orders/:id', auth_1.requireAdmin, ordersCtrl.deleteOrder);
 // Reviews (admin)
 router.get('/api/admin/reviews', auth_1.requireAdmin, reviewsCtrl.getAllReviews);

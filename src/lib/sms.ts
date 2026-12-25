@@ -189,25 +189,6 @@ export async function sendOrderConfirmationSMS(
 }
 
 /**
- * Send payment confirmation SMS to customer
- */
-export async function sendPaymentConfirmationSMS(
-  phone: string,
-  orderNumber: string,
-  customerName: string,
-  amount: number
-): Promise<SMSResponse> {
-  const senderId = process.env.TEXTLK_SENDER_ID || 'LiftSocial'
-  
-  const firstName = customerName.split(' ')[0]
-  const message = `Payment Confirmed! Hi ${firstName}, we received your Lifting Social payment of LKR ${amount} for order #${orderNumber.slice(-8)}. Thank you!`
-
-  console.log(`[SMS] Payment Confirmation - Order: ${orderNumber}, Amount: LKR ${amount}`)
-
-  return await sendSMS(phone, message, senderId)
-}
-
-/**
  * Send admin notification SMS for new orders
  */
 export async function sendAdminOrderNotificationSMS(

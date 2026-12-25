@@ -3,7 +3,7 @@ import crypto from 'crypto'
 import { AuthRequest } from '../middleware/auth'
 import { getSupabaseClient } from '../utils/db'
 import { sendEmail, getOrderConfirmationEmail, getOrderStatusUpdateEmail } from '../services/email'
-import { sendDeliveryUpdateSMS, sendOrderCancelledSMS } from '../lib/sms'
+import { sendDeliveryUpdateSMS, sendOrderCancelledSMS, sendOrderConfirmationSMS } from '../lib/sms'
 
 // Unguessable order number: timestamp (base36) + 8 hex chars of CSPRNG entropy.
 function generateOrderNumber(): string {
@@ -456,128 +456,174 @@ export async function getAllOrders(req: AuthRequest, res: Response) {
 
     if (error) throw error
 
-    res.json(orders || [])
+    // Attach customer name/email/phone - orders.user_id isn't joinable via
+    // Supabase's nested select without a declared FK, so fetch separately.
+    const userIds = [...new Set((orders || []).map((o: any) => o.user_id).filter(Boolean))]
+    let usersById: Record<string, { name?: string; email?: string; phone?: string }> = {}
+    if (userIds.length > 0) {
+      const { data: users } = await supabase
+        .from('website_users')
+        .select('id, name, email, phone')
+        .in('id', userIds)
+      usersById = Object.fromEntries((users || []).map((u: any) => [u.id, u]))
+    }
+
+    const ordersWithCustomer = (orders || []).map((o: any) => ({
+      ...o,
+      customer: usersById[o.user_id] || null,
+    }))
+
+    res.json(ordersWithCustomer)
   } catch (err) {
     console.error('Error fetching all orders:', err)
     res.status(500).json({ message: 'Failed to fetch orders' })
   }
 }
 
+type NotificationResult = { emailSent: boolean; smsSent: boolean; error?: string }
+
+// Sends the customer-facing email + SMS for a given order status, and
+// reports back whether each actually went out (used both by the status-update
+// flow and by the admin's manual "resend notification" action).
+async function sendOrderStatusNotifications(
+  supabase: any,
+  order: any,
+  orderStatus: string,
+  trackingNumber?: string
+): Promise<NotificationResult> {
+  const result: NotificationResult = { emailSent: false, smsSent: false }
+  try {
+    const { data: user } = await supabase
+      .from('website_users')
+      .select('email, name, phone')
+      .eq('id', order.user_id)
+      .single()
+
+    const customerName = user?.name || order.shipping_address.fullName
+    const customerPhone = order.shipping_address?.phone || user?.phone
+
+    if (user?.email && orderStatus !== 'pending') {
+      const emailHtml = getOrderStatusUpdateEmail({
+        orderNumber: order.order_number,
+        customerName,
+        status: orderStatus,
+        trackingNumber: trackingNumber || undefined
+      })
+
+      const statusTitles: Record<string, string> = {
+        processing: 'Order Being Processed',
+        shipped: 'Order Shipped',
+        delivered: 'Order Delivered',
+        cancelled: 'Order Cancelled'
+      }
+
+      await sendEmail({
+        to: user.email,
+        subject: `${statusTitles[orderStatus] || 'Order Update'} - ${order.order_number}`,
+        html: emailHtml
+      })
+
+      result.emailSent = true
+      console.log(`📧 Order status update email sent to ${user.email}`)
+    }
+
+    if (customerPhone) {
+      let smsStatus: 'processing' | 'shipped' | 'delivered' | undefined
+
+      switch (orderStatus) {
+        case 'shipped':
+          smsStatus = 'shipped'
+          break
+        case 'delivered':
+          smsStatus = 'delivered'
+          break
+        case 'processing':
+          smsStatus = 'processing'
+          break
+      }
+
+      if (smsStatus) {
+        const smsResult = await sendDeliveryUpdateSMS(customerPhone, order.order_number, smsStatus, trackingNumber || undefined)
+        if (smsResult.success) {
+          result.smsSent = true
+          console.log(`✅ Delivery update SMS sent for status: ${smsStatus}`)
+        } else {
+          console.warn(`⚠️ Delivery update SMS failed: ${smsResult.message}`)
+        }
+      }
+
+      if (orderStatus === 'cancelled') {
+        const smsResult = await sendOrderCancelledSMS(customerPhone, order.order_number, customerName)
+        result.smsSent = smsResult.success
+        console.log(smsResult.success ? '✅ Order cancellation SMS sent' : `⚠️ Order cancellation SMS failed: ${smsResult.message}`)
+      }
+
+      if (orderStatus === 'processing' && order.payment_status === 'completed' && !smsStatus) {
+        // Payment just went through; let the customer know via the confirmation template.
+        const smsResult = await sendOrderConfirmationSMS(customerPhone, order.order_number, customerName)
+        result.smsSent = smsResult.success
+      }
+    }
+  } catch (notificationError) {
+    result.error = notificationError instanceof Error ? notificationError.message : 'Unknown notification error'
+    console.error('Failed to send notifications:', notificationError)
+  }
+  return result
+}
+
 // Admin: Update order status
 export async function updateOrderStatus(req: AuthRequest, res: Response) {
   try {
-    const { orderStatus, trackingNumber } = req.body
-    
+    const { orderStatus, trackingNumber, adminNote } = req.body
+
+    const update: Record<string, any> = {
+      order_status: orderStatus,
+      tracking_number: trackingNumber,
+    }
+    if (typeof adminNote === 'string') update.admin_note = adminNote
+
     const supabase = getSupabaseClient()
     const { data: order, error } = await supabase
       .from('orders')
-      .update({ 
-        order_status: orderStatus, 
-        tracking_number: trackingNumber 
-      })
+      .update(update)
       .eq('id', req.params.id)
       .select()
       .single()
-    
+
     if (error || !order) {
       return res.status(404).json({ message: 'Order not found' })
     }
-    
-    // Send email and SMS notifications to customer about status update
-    try {
-      const { data: user } = await supabase
-        .from('website_users')
-        .select('email, name, phone')
-        .eq('id', order.user_id)
-        .single()
-      
-      const customerName = user?.name || order.shipping_address.fullName
-      const customerPhone = order.shipping_address?.phone || user?.phone
-      
-      // Send email notification if status is not pending
-      if (user?.email && orderStatus !== 'pending') {
-        const emailHtml = getOrderStatusUpdateEmail({
-          orderNumber: order.order_number,
-          customerName: customerName,
-          status: orderStatus,
-          trackingNumber: trackingNumber || undefined
-        })
-        
-        const statusTitles: Record<string, string> = {
-          processing: 'Order Being Processed',
-          shipped: 'Order Shipped',
-          delivered: 'Order Delivered',
-          cancelled: 'Order Cancelled'
-        }
-        
-        await sendEmail({
-          to: user.email,
-          subject: `${statusTitles[orderStatus] || 'Order Update'} - ${order.order_number}`,
-          html: emailHtml
-        })
-        
-        console.log(`📧 Order status update email sent to ${user.email}`)
-      }
 
-      // Send SMS notifications
-      if (customerPhone) {
-        let smsStatus: 'processing' | 'shipped' | 'delivered' | undefined
+    const notification = await sendOrderStatusNotifications(supabase, order, orderStatus, trackingNumber)
 
-        switch (orderStatus) {
-          case 'shipped':
-            smsStatus = 'shipped'
-            break
-          case 'delivered':
-            smsStatus = 'delivered'
-            break
-          case 'processing':
-            smsStatus = 'processing'
-            break
-        }
-
-        // Send delivery update SMS
-        if (smsStatus) {
-          try {
-            const smsResult = await sendDeliveryUpdateSMS(
-              customerPhone,
-              order.order_number,
-              smsStatus,
-              trackingNumber || undefined
-            )
-            
-            if (smsResult.success) {
-              console.log(`✅ Delivery update SMS sent for status: ${smsStatus}`)
-            } else {
-              console.warn(`⚠️ Delivery update SMS failed: ${smsResult.message}`)
-            }
-          } catch (smsError) {
-            console.error('Error sending delivery update SMS:', smsError)
-          }
-        }
-
-        // Send cancellation SMS
-        if (orderStatus === 'cancelled') {
-          try {
-            await sendOrderCancelledSMS(
-              customerPhone,
-              order.order_number,
-              customerName
-            )
-            console.log(`✅ Order cancellation SMS sent`)
-          } catch (smsError) {
-            console.error('Error sending cancellation SMS:', smsError)
-          }
-        }
-      }
-    } catch (notificationError) {
-      console.error('Failed to send notifications:', notificationError)
-      // Don't fail the update if notifications fail
-    }
-    
-    res.json({ message: 'Order status updated successfully', order })
+    res.json({ message: 'Order status updated successfully', order, notification })
   } catch (err) {
     console.error('Error updating order status:', err)
     res.status(500).json({ message: 'Failed to update order status' })
+  }
+}
+
+// Admin: Manually resend the status-update notification for an order's
+// current status (e.g. the customer says they never got the shipped SMS).
+export async function resendOrderNotification(req: AuthRequest, res: Response) {
+  try {
+    const supabase = getSupabaseClient()
+    const { data: order, error } = await supabase
+      .from('orders')
+      .select('*')
+      .eq('id', req.params.id)
+      .single()
+
+    if (error || !order) {
+      return res.status(404).json({ message: 'Order not found' })
+    }
+
+    const notification = await sendOrderStatusNotifications(supabase, order, order.order_status, order.tracking_number)
+
+    res.json({ message: 'Notification resent', notification })
+  } catch (err) {
+    console.error('Error resending order notification:', err)
+    res.status(500).json({ message: 'Failed to resend notification' })
   }
 }
 

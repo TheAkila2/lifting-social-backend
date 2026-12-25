@@ -213,6 +213,7 @@ router.get('/api/reviews/check/:productId', reviewsCtrl.checkUserReview)
 // Orders (admin)
 router.get('/api/admin/orders', requireAdmin, ordersCtrl.getAllOrders)
 router.put('/api/admin/orders/:id/status', requireAdmin, ordersCtrl.updateOrderStatus)
+router.post('/api/admin/orders/:id/resend-notification', requireAdmin, ordersCtrl.resendOrderNotification)
 router.delete('/api/admin/orders/:id', requireAdmin, ordersCtrl.deleteOrder)
 
 // Reviews (admin)
